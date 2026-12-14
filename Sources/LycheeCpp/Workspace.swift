@@ -1,0 +1,170 @@
+import AppKit
+import Observation
+import UniformTypeIdentifiers
+
+@Observable
+final class SourceFile: Identifiable {
+    let id = UUID()
+    var url: URL?
+    let untitledName: String
+    var text: String
+    private var savedText: String
+
+    var name: String { url?.lastPathComponent ?? untitledName }
+    var isEdited: Bool { text != savedText }
+    var isRunnable: Bool {
+        ["cpp", "cc", "cxx", "c++"].contains((name as NSString).pathExtension.lowercased())
+    }
+
+    init(name: String, url: URL? = nil, text: String = "") {
+        self.untitledName = name
+        self.url = url
+        self.text = text
+        self.savedText = text
+    }
+
+    func save(to destination: URL) throws {
+        try text.write(to: destination, atomically: true, encoding: .utf8)
+        url = destination
+        savedText = text
+    }
+}
+
+@Observable
+final class Workspace {
+    private(set) var files = [SourceFile(name: "main.cpp", text: """
+        #include <iostream>
+
+        int main() {
+            std::cout << "Hello, LycheeCpp!" << '\\n';
+            return 0;
+        }
+
+        """)]
+    var selection: UUID?
+    var line = 1
+    var column = 1
+    var fontSize: CGFloat = 15
+    var showsConsole = true
+    var showsSidebar = true
+    var standard = "c++20"
+    var input = ""
+    let runner = BuildRunner()
+    private var nextFileNumber = 1
+
+    var activeFile: SourceFile? { files.first { $0.id == selection } }
+
+    init() { selection = files.first?.id }
+
+    func newFile() {
+        let file = SourceFile(name: "untitled-\(nextFileNumber).cpp")
+        nextFileNumber += 1
+        files.append(file)
+        selection = file.id
+    }
+
+    func openFiles() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = ["cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h"]
+            .compactMap { UTType(filenameExtension: $0) }
+        if panel.runModal() == .OK { open(panel.urls) }
+    }
+
+    func open(_ urls: [URL]) {
+        for url in urls {
+            let canonicalURL = url.resolvingSymlinksInPath()
+            if let existing = files.first(where: { $0.url?.resolvingSymlinksInPath() == canonicalURL }) {
+                selection = existing.id
+                continue
+            }
+            do {
+                let text = try String(contentsOf: url, encoding: .utf8)
+                let file = SourceFile(name: url.lastPathComponent, url: url, text: text)
+                files.append(file)
+                selection = file.id
+            } catch {
+                showError("无法打开 \(url.lastPathComponent)", error)
+            }
+        }
+    }
+
+    @discardableResult
+    func save(_ file: SourceFile, choosingLocation: Bool = false) -> Bool {
+        let destination: URL
+        if let currentURL = file.url, !choosingLocation {
+            destination = currentURL
+        } else {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = file.name
+            panel.canCreateDirectories = true
+            guard panel.runModal() == .OK, let url = panel.url else { return false }
+            destination = url
+        }
+        if files.contains(where: { $0.id != file.id &&
+            $0.url?.resolvingSymlinksInPath() == destination.resolvingSymlinksInPath() }) {
+            let alert = NSAlert()
+            alert.messageText = "该文件已在另一个标签中打开"
+            alert.informativeText = "请选择其他保存位置。"
+            alert.runModal()
+            return false
+        }
+        do {
+            try file.save(to: destination)
+            return true
+        } catch {
+            showError("无法保存 \(file.name)", error)
+            return false
+        }
+    }
+
+    func saveActive(choosingLocation: Bool = false) {
+        if let file = activeFile { save(file, choosingLocation: choosingLocation) }
+    }
+
+    func close(_ file: SourceFile) {
+        guard let index = files.firstIndex(where: { $0.id == file.id }),
+              confirmClosing(file) else { return }
+        files.remove(at: index)
+        if selection == file.id {
+            selection = files.isEmpty ? nil : files[min(index, files.count - 1)].id
+        }
+    }
+
+    func confirmClosingAll() -> Bool {
+        files.allSatisfy { confirmClosing($0) }
+    }
+
+    func build(run: Bool) {
+        guard let file = activeFile, file.isRunnable, !runner.isBusy else { return }
+        if file.url != nil, file.isEdited, !save(file) { return }
+        showsConsole = true
+        runner.start(
+            source: file.text, url: file.url, name: file.name,
+            standard: standard, input: input, run: run
+        )
+    }
+
+    private func confirmClosing(_ file: SourceFile) -> Bool {
+        guard file.isEdited else { return true }
+        let alert = NSAlert()
+        alert.messageText = "保存对“\(file.name)”的修改？"
+        alert.addButton(withTitle: "保存")
+        alert.addButton(withTitle: "取消")
+        let discard = alert.addButton(withTitle: "不保存")
+        discard.hasDestructiveAction = true
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return save(file)
+        case .alertThirdButtonReturn: return true
+        default: return false
+        }
+    }
+
+    private func showError(_ title: String, _ error: any Error) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error.localizedDescription
+        alert.alertStyle = .warning
+        alert.runModal()
+    }
+}

@@ -1,0 +1,194 @@
+import Darwin
+import Foundation
+import Observation
+
+@Observable
+final class BuildRunner {
+    enum Phase: Equatable {
+        case ready, compiling, running, success, failed, stopped
+
+        var title: String {
+            switch self {
+            case .ready: "就绪"
+            case .compiling: "正在编译"
+            case .running: "正在运行"
+            case .success: "已完成"
+            case .failed: "失败"
+            case .stopped: "已停止"
+            }
+        }
+    }
+
+    private(set) var phase = Phase.ready
+    private(set) var output = ""
+    var isBusy: Bool { phase == .compiling || phase == .running }
+
+    private var process: Process?
+    private var folder: URL?
+    private var log: FileHandle?
+    private var timer: Timer?
+    private var stopping = false
+    private var outputTail = Data()
+    private var outputWasTrimmed = false
+
+    func clear() {
+        output = ""
+        outputTail = Data()
+        outputWasTrimmed = false
+    }
+
+    func start(source: String, url: URL?, name: String, standard: String, input: String, run: Bool) {
+        guard !isBusy else { return }
+        clear()
+        stopping = false
+        phase = .compiling
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LycheeCpp-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+            folder = scratch
+            let sourceURL = url ?? scratch.appendingPathComponent(name)
+            let executable = scratch.appendingPathComponent("program")
+            let stdin = scratch.appendingPathComponent("stdin.txt")
+            if url == nil { try source.write(to: sourceURL, atomically: true, encoding: .utf8) }
+            try input.write(to: stdin, atomically: true, encoding: .utf8)
+            let directory = sourceURL.deletingLastPathComponent()
+
+            append("› clang++ -std=\(standard) \(name)\n")
+            try launch(
+                URL(fileURLWithPath: "/usr/bin/xcrun"),
+                arguments: ["clang++", "-std=\(standard)", "-Wall", "-Wextra", "-fdiagnostics-color=never",
+                            sourceURL.path, "-o", executable.path],
+                directory: directory, stdin: nil
+            ) { [weak self] code in
+                guard let self else { return }
+                if code != 0 {
+                    append("\n编译失败（退出码 \(code)）。\n")
+                    if output.contains("xcode-select: error:") || output.contains("unable to find utility") {
+                        append("请在终端运行 xcode-select --install，安装 Apple 命令行工具。\n")
+                    }
+                    finish(.failed)
+                } else if run {
+                    runProgram(at: executable, directory: directory, stdin: stdin, name: name)
+                } else {
+                    append("\n编译通过。\n")
+                    finish(.success)
+                }
+            }
+        } catch {
+            append("\n\(error.localizedDescription)\n")
+            finish(.failed)
+        }
+    }
+
+    func stop() {
+        guard let process, !stopping else { return }
+        stopping = true
+        guard process.isRunning else { return }
+        process.terminate()
+        Task { [weak self, weak process] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let process, self?.process === process, process.isRunning else { return }
+            kill(process.processIdentifier, SIGKILL)
+        }
+    }
+
+    private func runProgram(at executable: URL, directory: URL, stdin: URL, name: String) {
+        phase = .running
+        append("\n› 运行 \(name)\n")
+        do {
+            try launch(executable, arguments: [], directory: directory, stdin: stdin) { [weak self] code in
+                self?.append("\n程序已退出（退出码 \(code)）。\n")
+                self?.finish(code == 0 ? .success : .failed)
+            }
+        } catch {
+            append("\n\(error.localizedDescription)\n")
+            finish(.failed)
+        }
+    }
+
+    private func launch(
+        _ executable: URL, arguments: [String], directory: URL, stdin: URL?,
+        completion: @escaping @MainActor (Int32) -> Void
+    ) throws {
+        let pipe = Pipe()
+        let reader = pipe.fileHandleForReading
+        let descriptor = reader.fileDescriptor
+        guard fcntl(descriptor, F_SETFL, O_NONBLOCK) != -1 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        log = reader
+        let inputReader = try stdin.map { try FileHandle(forReadingFrom: $0) }
+        defer { try? inputReader?.close() }
+
+        let child = Process()
+        child.executableURL = executable
+        child.arguments = arguments
+        child.currentDirectoryURL = directory
+        child.standardOutput = pipe
+        child.standardError = pipe
+        child.standardInput = inputReader ?? FileHandle.nullDevice
+        child.terminationHandler = { [weak self] completed in
+            let code = completed.terminationStatus
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                readOutput()
+                stopReading()
+                process = nil
+                if stopping {
+                    append("\n已停止。\n")
+                    finish(.stopped)
+                } else {
+                    completion(code)
+                }
+            }
+        }
+        try child.run()
+        process = child
+        timer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.readOutput() }
+        }
+    }
+
+    private func readOutput() {
+        guard let log else { return }
+        // Bound each poll so a program that constantly writes cannot starve the editor.
+        var bytes = [UInt8](repeating: 0, count: 16_384)
+        var chunk = Data()
+        for _ in 0..<8 {
+            let count = bytes.withUnsafeMutableBytes { buffer in
+                Darwin.read(log.fileDescriptor, buffer.baseAddress, buffer.count)
+            }
+            guard count > 0 else { break }
+            chunk.append(contentsOf: bytes.prefix(count))
+        }
+        if !chunk.isEmpty { append(chunk) }
+    }
+
+    private func append(_ message: String) {
+        append(Data(message.utf8))
+    }
+
+    private func append(_ bytes: Data) {
+        outputTail.append(bytes)
+        if outputTail.count > 65_536 {
+            outputTail.removeFirst(outputTail.count - 65_536)
+            outputWasTrimmed = true
+        }
+        output = (outputWasTrimmed ? "[较早的输出已省略]\n" : "") + String(decoding: outputTail, as: UTF8.self)
+    }
+
+    private func stopReading() {
+        timer?.invalidate()
+        timer = nil
+        try? log?.close()
+        log = nil
+    }
+
+    private func finish(_ finalPhase: Phase) {
+        stopReading()
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+        folder = nil
+        phase = finalPhase
+    }
+}

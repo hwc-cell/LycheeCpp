@@ -1,0 +1,145 @@
+import SwiftUI
+
+struct WorkspacePanel: View {
+    @Bindable var workspace: Workspace
+    let palette: EditorPalette
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                tab(.output, title: "输出", icon: "terminal")
+                tab(.problems, title: "问题", icon: "exclamationmark.circle",
+                    count: workspace.runner.diagnostics.count { $0.severity != .note })
+                Spacer()
+                if workspace.bottomPanel == .output {
+                    ChromeIconButton("清空输出", icon: "trash", palette: palette, size: 12) {
+                        workspace.runner.clear()
+                    }
+                    .disabled(workspace.runner.output.isEmpty)
+                }
+                ChromeIconButton("隐藏下方面板", icon: "xmark", palette: palette, size: 10) {
+                    workspace.showsConsole = false
+                }
+            }
+            .padding(.horizontal, 8).frame(height: 36)
+
+            Rectangle().fill(palette.border).frame(height: 1)
+            if workspace.bottomPanel == .output { output }
+            else { problems }
+        }
+        .background(palette.panel)
+    }
+
+    private func tab(_ mode: Workspace.BottomPanel, title: String, icon: String, count: Int = 0) -> some View {
+        let selected = workspace.bottomPanel == mode
+        return Button {
+            workspace.bottomPanel = mode
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon).accessibilityHidden(true)
+                Text(title)
+                if count > 0 {
+                    Text(count.formatted())
+                        .font(.system(size: 10, weight: .semibold)).monospacedDigit()
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(palette.selected, in: Capsule())
+                        .foregroundStyle(palette.accent)
+                }
+            }
+            .font(.system(size: 11, weight: selected ? .semibold : .medium))
+            .foregroundStyle(selected ? palette.ink : palette.muted)
+            .padding(.horizontal, 8).frame(height: 25)
+            .background(selected ? palette.hover : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count > 0 ? "\(title)，\(count) 项" : title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var output: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if workspace.runner.output.isEmpty {
+                        Text("运行当前文件后，程序输出会显示在这里。")
+                            .font(.system(size: 12))
+                            .foregroundStyle(palette.muted)
+                    } else {
+                        Text(verbatim: workspace.runner.output)
+                            .foregroundStyle(palette.ink)
+                            .font(.system(size: 12, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    Color.clear.frame(height: 1).id("console-end")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 13).padding(.vertical, 10)
+            }
+            .onChange(of: workspace.runner.output) { proxy.scrollTo("console-end", anchor: .bottom) }
+        }
+    }
+
+    private var problems: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if workspace.runner.diagnostics.isEmpty {
+                    Text(workspace.runner.phase == .ready ? "编译后可在这里检查错误和警告。" : "没有编译器报告的问题。")
+                        .font(.system(size: 12)).foregroundStyle(palette.muted)
+                        .padding(.horizontal, 7).padding(.vertical, 6)
+                }
+                ForEach(workspace.runner.diagnostics) { diagnostic in
+                    if workspace.canJump(to: diagnostic) {
+                        Button { workspace.jump(to: diagnostic) } label: {
+                            problemRow(diagnostic, canJump: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("跳到代码位置")
+                    } else {
+                        problemRow(diagnostic, canJump: false)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(6)
+        }
+    }
+
+    private func problemRow(_ diagnostic: BuildDiagnostic, canJump: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon(for: diagnostic.severity))
+                .foregroundStyle(palette.color(for: diagnostic.severity))
+                .frame(width: 16)
+                .accessibilityLabel(diagnostic.severity.label)
+            Text(verbatim: diagnostic.message)
+                .foregroundStyle(palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let location = diagnostic.location {
+                Text("\(location.url.lastPathComponent):\(location.position.line):\(location.position.column)")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(palette.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(location.url.path)
+            }
+            if canJump {
+                Image(systemName: "arrow.turn.down.right").foregroundStyle(palette.accent)
+                    .accessibilityHidden(true)
+            }
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 7).padding(.vertical, 6)
+        .background(palette.editor, in: RoundedRectangle(cornerRadius: 5))
+        .contentShape(Rectangle())
+    }
+
+    private func icon(for severity: BuildDiagnostic.Severity) -> String {
+        switch severity {
+        case .error: "xmark.circle.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .note: "info.circle"
+        }
+    }
+}

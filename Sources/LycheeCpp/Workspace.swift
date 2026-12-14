@@ -8,6 +8,7 @@ final class SourceFile: Identifiable {
     var url: URL?
     let untitledName: String
     var text: String
+    var runConfiguration = RunConfiguration()
     private var savedText: String
 
     var name: String { url?.lastPathComponent ?? untitledName }
@@ -32,6 +33,10 @@ final class SourceFile: Identifiable {
 
 @Observable
 final class Workspace {
+    enum BottomPanel: String, CaseIterable {
+        case output, problems
+    }
+
     private(set) var files = [SourceFile(name: "main.cpp", text: """
         #include <iostream>
 
@@ -47,9 +52,20 @@ final class Workspace {
     var fontSize: CGFloat = 15
     var showsConsole = true
     var showsSidebar = true
-    var standard = "c++20"
-    var input = ""
+    var bottomPanel = BottomPanel.output
+    var standard = UserDefaults.standard.string(forKey: "compilerStandard") ?? "c++20" {
+        didSet { UserDefaults.standard.set(standard, forKey: "compilerStandard") }
+    }
+    var theme = UserDefaults.standard.string(forKey: "editorTheme").flatMap(AppTheme.init(rawValue:)) ?? .system {
+        didSet {
+            UserDefaults.standard.set(theme.rawValue, forKey: "editorTheme")
+            NSApp.appearance = theme.appearance
+        }
+    }
+    var showsGoToLine = false
+    private(set) var navigation: EditorNavigation?
     let runner = BuildRunner()
+    private var lastBuiltFileID: UUID?
     private var nextFileNumber = 1
 
     var activeFile: SourceFile? { files.first { $0.id == selection } }
@@ -72,20 +88,25 @@ final class Workspace {
     }
 
     func open(_ urls: [URL]) {
-        for url in urls {
-            let canonicalURL = url.resolvingSymlinksInPath()
-            if let existing = files.first(where: { $0.url?.resolvingSymlinksInPath() == canonicalURL }) {
-                selection = existing.id
-                continue
-            }
-            do {
-                let text = try String(contentsOf: url, encoding: .utf8)
-                let file = SourceFile(name: url.lastPathComponent, url: url, text: text)
-                files.append(file)
-                selection = file.id
-            } catch {
-                showError("无法打开 \(url.lastPathComponent)", error)
-            }
+        for url in urls { openFile(url) }
+    }
+
+    @discardableResult
+    private func openFile(_ url: URL) -> SourceFile? {
+        let canonicalURL = url.resolvingSymlinksInPath()
+        if let existing = files.first(where: { $0.url?.resolvingSymlinksInPath() == canonicalURL }) {
+            selection = existing.id
+            return existing
+        }
+        do {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let file = SourceFile(name: url.lastPathComponent, url: url, text: text)
+            files.append(file)
+            selection = file.id
+            return file
+        } catch {
+            showError("无法打开 \(url.lastPathComponent)", error)
+            return nil
         }
     }
 
@@ -139,10 +160,38 @@ final class Workspace {
         guard let file = activeFile, file.isRunnable, !runner.isBusy else { return }
         if file.url != nil, file.isEdited, !save(file) { return }
         showsConsole = true
+        bottomPanel = .output
+        lastBuiltFileID = file.id
         runner.start(
             source: file.text, url: file.url, name: file.name,
-            standard: standard, input: input, run: run
+            standard: standard, configuration: file.runConfiguration, run: run
         )
+    }
+
+    func canJump(to diagnostic: BuildDiagnostic) -> Bool {
+        guard let location = diagnostic.location else { return false }
+        if buildsBuffer(at: location.url), files.contains(where: { $0.id == lastBuiltFileID }) {
+            return true
+        }
+        return FileManager.default.fileExists(atPath: location.url.path)
+    }
+
+    func jump(to diagnostic: BuildDiagnostic) {
+        guard let location = diagnostic.location else { return }
+        if buildsBuffer(at: location.url), let file = files.first(where: { $0.id == lastBuiltFileID }) {
+            jump(to: location.position, in: file)
+        } else if let file = openFile(location.url) {
+            jump(to: location.position, in: file)
+        }
+    }
+
+    func jump(to position: EditorPosition, in file: SourceFile) {
+        selection = file.id
+        navigation = EditorNavigation(fileID: file.id, position: position)
+    }
+
+    private func buildsBuffer(at url: URL) -> Bool {
+        runner.compiledSourceURL?.resolvingSymlinksInPath() == url.resolvingSymlinksInPath()
     }
 
     private func confirmClosing(_ file: SourceFile) -> Bool {

@@ -21,6 +21,9 @@ final class BuildRunner {
 
     private(set) var phase = Phase.ready
     private(set) var output = ""
+    private(set) var diagnostics: [BuildDiagnostic] = []
+    private(set) var compiledSourceURL: URL?
+    private var diagnosticBuffer = BuildDiagnosticBuffer()
     var isBusy: Bool { phase == .compiling || phase == .running }
 
     private var process: Process?
@@ -37,9 +40,13 @@ final class BuildRunner {
         outputWasTrimmed = false
     }
 
-    func start(source: String, url: URL?, name: String, standard: String, input: String, run: Bool) {
+    func start(source: String, url: URL?, name: String, standard: String,
+               configuration: RunConfiguration, run: Bool) {
         guard !isBusy else { return }
         clear()
+        diagnostics = []
+        diagnosticBuffer = BuildDiagnosticBuffer()
+        compiledSourceURL = nil
         stopping = false
         phase = .compiling
         let scratch = FileManager.default.temporaryDirectory
@@ -49,16 +56,15 @@ final class BuildRunner {
             folder = scratch
             let sourceURL = url ?? scratch.appendingPathComponent(name)
             let executable = scratch.appendingPathComponent("program")
-            let stdin = scratch.appendingPathComponent("stdin.txt")
             if url == nil { try source.write(to: sourceURL, atomically: true, encoding: .utf8) }
-            try input.write(to: stdin, atomically: true, encoding: .utf8)
+            compiledSourceURL = sourceURL
             let directory = sourceURL.deletingLastPathComponent()
 
             append("› clang++ -std=\(standard) \(name)\n")
             try launch(
                 URL(fileURLWithPath: "/usr/bin/xcrun"),
                 arguments: ["clang++", "-std=\(standard)", "-Wall", "-Wextra", "-fdiagnostics-color=never",
-                            sourceURL.path, "-o", executable.path],
+                            "-fdiagnostics-absolute-paths", sourceURL.path, "-o", executable.path],
                 directory: directory, stdin: nil
             ) { [weak self] code in
                 guard let self else { return }
@@ -69,7 +75,7 @@ final class BuildRunner {
                     }
                     finish(.failed)
                 } else if run {
-                    runProgram(at: executable, directory: directory, stdin: stdin, name: name)
+                    runProgram(at: executable, sourceDirectory: directory, configuration: configuration, name: name)
                 } else {
                     append("\n编译通过。\n")
                     finish(.success)
@@ -93,11 +99,14 @@ final class BuildRunner {
         }
     }
 
-    private func runProgram(at executable: URL, directory: URL, stdin: URL, name: String) {
+    private func runProgram(at executable: URL, sourceDirectory: URL, configuration: RunConfiguration, name: String) {
         phase = .running
         append("\n› 运行 \(name)\n")
         do {
-            try launch(executable, arguments: [], directory: directory, stdin: stdin) { [weak self] code in
+            let directory = try configuration.directory(defaultingTo: sourceDirectory)
+            let stdin = executable.deletingLastPathComponent().appendingPathComponent("stdin.txt")
+            try configuration.standardInput.write(to: stdin, atomically: true, encoding: .utf8)
+            try launch(executable, arguments: configuration.argumentList, directory: directory, stdin: stdin) { [weak self] code in
                 self?.append("\n程序已退出（退出码 \(code)）。\n")
                 self?.finish(code == 0 ? .success : .failed)
             }
@@ -133,6 +142,9 @@ final class BuildRunner {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 readOutput()
+                if phase == .compiling, let directory = compiledSourceURL?.deletingLastPathComponent() {
+                    diagnostics += diagnosticBuffer.read(Data(), directory: directory, endOfStream: true)
+                }
                 stopReading()
                 process = nil
                 if stopping {
@@ -162,7 +174,11 @@ final class BuildRunner {
             guard count > 0 else { break }
             chunk.append(contentsOf: bytes.prefix(count))
         }
-        if !chunk.isEmpty { append(chunk) }
+        guard !chunk.isEmpty else { return }
+        if phase == .compiling, let directory = compiledSourceURL?.deletingLastPathComponent() {
+            diagnostics += diagnosticBuffer.read(chunk, directory: directory)
+        }
+        append(chunk)
     }
 
     private func append(_ message: String) {

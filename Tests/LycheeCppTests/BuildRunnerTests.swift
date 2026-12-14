@@ -4,45 +4,80 @@ import Testing
 
 @MainActor
 struct BuildRunnerTests {
-    @Test func runsFileWithSpacesAndReadsStandardInput() async throws {
+    @Test func runsFileWithSpacesAndUsesItsLaunchConfiguration() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LycheeCpp test \(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let header = folder.appendingPathComponent("message.h")
         try "#define PREFIX \"收到 \"".write(to: header, atomically: true, encoding: .utf8)
+        let workingDirectory = folder.appendingPathComponent("custom run folder")
+        try FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: false)
         let source = folder.appendingPathComponent("hello world.cpp")
         try """
+        #include <filesystem>
         #include <iostream>
         #include "message.h"
-        int main() {
+        int main(int argc, char** argv) {
             std::string name;
             std::cin >> name;
-            std::cout << PREFIX << name;
+            if (argc != 2) { return 9; }
+            std::cout << PREFIX << name << " | " << argv[1] << " | "
+                      << std::filesystem::current_path().filename().string();
         }
         """.write(to: source, atomically: true, encoding: .utf8)
 
         let runner = BuildRunner()
+        let configuration = RunConfiguration(
+            arguments: "first argument with spaces", standardInput: "Lychee\n",
+            workingDirectory: workingDirectory
+        )
         runner.start(source: "", url: source, name: source.lastPathComponent,
-                     standard: "c++20", input: "Lychee\n", run: true)
+                     standard: "c++20", configuration: configuration, run: true)
         await waitForEnd(runner)
         #expect(runner.phase == .success)
-        #expect(runner.output.contains("收到 Lychee"))
+        #expect(runner.output.contains("收到 Lychee | first argument with spaces | custom run folder"))
     }
 
     @Test func reportsCompilerErrorsWithoutRunning() async {
         let runner = BuildRunner()
         runner.start(source: "int main() { invalid_name; }", url: nil, name: "broken.cpp",
-                     standard: "c++17", input: "", run: true)
+                     standard: "c++17", configuration: RunConfiguration(), run: true)
         await waitForEnd(runner)
         #expect(runner.phase == .failed)
         #expect(runner.output.contains("invalid_name"))
         #expect(!runner.output.contains("› 运行"))
+        #expect(runner.diagnostics.count == 1)
+        #expect(runner.diagnostics.first?.severity == .error)
+        #expect(runner.diagnostics.first?.location?.url.resolvingSymlinksInPath()
+            == runner.compiledSourceURL?.resolvingSymlinksInPath())
+        #expect(runner.diagnostics.first?.location?.position == EditorPosition(line: 1, column: 14, columnUnit: .utf8Byte))
+    }
+
+    @Test func reportsDiagnosticsInAnIncludedHeader() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LycheeCpp diagnostics \(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let header = folder.appendingPathComponent("bad: header.h")
+        let source = folder.appendingPathComponent("main.cpp")
+        try "inline int g() { return missing; }".write(to: header, atomically: true, encoding: .utf8)
+        try "#include \"bad: header.h\"\nint main() { return g(); }"
+            .write(to: source, atomically: true, encoding: .utf8)
+
+        let runner = BuildRunner()
+        runner.start(source: "", url: source, name: source.lastPathComponent,
+                     standard: "c++20", configuration: RunConfiguration(), run: false)
+        await waitForEnd(runner)
+
+        let location = try #require(runner.diagnostics.first?.location)
+        #expect(runner.phase == .failed)
+        #expect(location.url.resolvingSymlinksInPath() == header.resolvingSymlinksInPath())
+        #expect(location.position == EditorPosition(line: 1, column: 25, columnUnit: .utf8Byte))
     }
 
     @Test func stopsAProgramAndCanBuildAgain() async {
         let runner = BuildRunner()
         runner.start(source: "#include <unistd.h>\nint main() { for (;;) pause(); }", url: nil,
-                     name: "wait.cpp", standard: "c++23", input: "", run: true)
+                     name: "wait.cpp", standard: "c++23", configuration: RunConfiguration(), run: true)
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(15))
         while runner.phase == .compiling && clock.now < deadline {
@@ -54,7 +89,7 @@ struct BuildRunnerTests {
         #expect(runner.phase == .stopped)
 
         runner.start(source: "int main() { return 0; }", url: nil,
-                     name: "build.cpp", standard: "c++20", input: "", run: false)
+                     name: "build.cpp", standard: "c++20", configuration: RunConfiguration(), run: false)
         await waitForEnd(runner)
         #expect(runner.phase == .success)
         #expect(!runner.output.contains("› 运行"))

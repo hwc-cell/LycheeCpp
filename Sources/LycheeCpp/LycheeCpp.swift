@@ -12,11 +12,14 @@ enum LycheeCpp {
     }
 }
 
-private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
+    private let wordmarkID = NSToolbarItem.Identifier("LycheeCpp.Wordmark")
+    private let controlsID = NSToolbarItem.Identifier("LycheeCpp.Controls")
     private let workspace = Workspace()
     private var window: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = workspace.theme.appearance
         installMenu()
         let mainWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1080, height: 690),
@@ -25,9 +28,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         )
         mainWindow.title = "LycheeCpp"
         mainWindow.titleVisibility = .hidden
-        mainWindow.titlebarAppearsTransparent = true
-        mainWindow.appearance = NSAppearance(named: .darkAqua)
-        mainWindow.isMovableByWindowBackground = true
+        let toolbar = NSToolbar(identifier: "LycheeCpp.Toolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        mainWindow.toolbar = toolbar
+        mainWindow.toolbarStyle = .unified
+        mainWindow.titlebarSeparatorStyle = .none
         mainWindow.isReleasedWhenClosed = false
         mainWindow.contentMinSize = NSSize(width: 690, height: 455)
         mainWindow.contentView = NSHostingView(rootView: WorkspaceView(workspace: workspace))
@@ -37,6 +43,30 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window = mainWindow
         mainWindow.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [wordmarkID, .flexibleSpace, controlsID]
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let item = NSToolbarItem(itemIdentifier: id)
+        switch id {
+        case wordmarkID:
+            item.label = "LycheeCpp"
+            item.view = NSHostingView(rootView: AppWordmark())
+        case controlsID:
+            item.label = "显示与编译"
+            item.view = NSHostingView(rootView: WorkspaceToolbar(workspace: workspace))
+        default:
+            return nil
+        }
+        return item
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -87,8 +117,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         edit.addItem(.separator())
         let find = add("查找…", action: #selector(NSTextView.performFindPanelAction(_:)), key: "f", to: edit)
         find.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
+        add("转到行…", action: #selector(goToLine), key: "l", to: edit, target: self)
 
         let view = addMenu("显示", to: main)
+        let appearance = addMenu("主题", to: view)
+        for theme in AppTheme.allCases {
+            let item = add(theme.title, action: #selector(setTheme(_:)), to: appearance, target: self)
+            item.representedObject = theme.rawValue
+        }
+        view.addItem(.separator())
         add("放大编辑器字体", action: #selector(enlargeFont), key: "+", to: view, target: self)
         add("缩小编辑器字体", action: #selector(shrinkFont), key: "-", to: view, target: self)
         add("重置编辑器字体", action: #selector(resetFont), key: "0", to: view, target: self)
@@ -107,7 +144,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     private func addMenu(_ title: String, to container: NSMenu) -> NSMenu {
-        let item = NSMenuItem()
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         let menu = NSMenu(title: title)
         item.submenu = menu
         container.addItem(item)
@@ -123,6 +160,28 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return item
     }
 
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(setTheme(_:)):
+            item.state = (item.representedObject as? String) == workspace.theme.rawValue ? .on : .off
+            return true
+        case #selector(goToLine), #selector(saveFile), #selector(saveFileAs), #selector(closeFile):
+            return workspace.activeFile != nil
+        case #selector(runFile), #selector(buildFile):
+            return workspace.activeFile?.isRunnable == true && !workspace.runner.isBusy
+        case #selector(stopRun):
+            return workspace.runner.isBusy
+        default:
+            return true
+        }
+    }
+
+    @objc private func setTheme(_ sender: NSMenuItem) {
+        if let name = sender.representedObject as? String, let theme = AppTheme(rawValue: name) {
+            workspace.theme = theme
+        }
+    }
+    @objc private func goToLine() { workspace.showsGoToLine = true }
     @objc private func newFile() { workspace.newFile() }
     @objc private func openFile() { workspace.openFiles() }
     @objc private func saveFile() { workspace.saveActive() }

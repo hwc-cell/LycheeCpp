@@ -1,17 +1,12 @@
 import AppKit
 import SwiftUI
 
-enum EditorPalette {
-    static let canvas = NSColor(srgbRed: 0.090, green: 0.082, blue: 0.133, alpha: 1)
-    static let text = NSColor(srgbRed: 0.91, green: 0.89, blue: 0.96, alpha: 1)
-    static let muted = NSColor(srgbRed: 0.60, green: 0.57, blue: 0.70, alpha: 1)
-    static let accent = NSColor(srgbRed: 0.79, green: 0.68, blue: 1, alpha: 1)
-}
-
 struct CodeEditor: NSViewRepresentable {
     let file: SourceFile
     let fontSize: CGFloat
     let isActive: Bool
+    let palette: EditorPalette
+    let navigation: EditorNavigation?
     let onPosition: (Int, Int) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -23,7 +18,6 @@ struct CodeEditor: NSViewRepresentable {
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.drawsBackground = true
-        scroll.backgroundColor = EditorPalette.canvas
         scroll.wantsLayer = true
         scroll.layer?.masksToBounds = true
 
@@ -50,11 +44,8 @@ struct CodeEditor: NSViewRepresentable {
         editor.textContainer?.widthTracksTextView = true
         editor.textContainerInset = NSSize(width: 15, height: 18)
         editor.drawsBackground = true
-        editor.backgroundColor = EditorPalette.canvas
-        editor.textColor = EditorPalette.text
-        editor.insertionPointColor = EditorPalette.accent
-        editor.selectedTextAttributes = [.backgroundColor: NSColor(srgbRed: 0.29, green: 0.23, blue: 0.46, alpha: 1)]
         scroll.documentView = editor
+        applyPalette(to: editor, scroll: scroll)
 
         let gutter = LineNumberRuler(scrollView: scroll, orientation: .verticalRuler)
         gutter.clientView = editor
@@ -72,19 +63,31 @@ struct CodeEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let coordinator = context.coordinator
         let becameActive = isActive && !coordinator.parent.isActive
+        let moved = navigation?.id != coordinator.parent.navigation?.id
+        let themeChanged = palette != coordinator.parent.palette
         coordinator.parent = self
         guard let editor = scroll.documentView as? CodeTextView else { return }
-        if coordinator.fontSize != fontSize || editor.string != file.text {
+        if themeChanged { applyPalette(to: editor, scroll: scroll) }
+        if themeChanged || coordinator.fontSize != fontSize || editor.string != file.text {
             if editor.string != file.text { editor.string = file.text }
             coordinator.style(editor)
         }
-        if becameActive { coordinator.focusWhenActive(editor) }
+        if becameActive || (moved && navigation != nil) { coordinator.focusWhenActive(editor) }
+    }
+
+    private func applyPalette(to editor: CodeTextView, scroll: NSScrollView) {
+        editor.palette = palette
+        scroll.backgroundColor = palette.editorBackground
+        editor.backgroundColor = palette.editorBackground
+        editor.insertionPointColor = palette.accentText
+        editor.selectedTextAttributes = [.backgroundColor: palette.textSelection]
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: CodeEditor
         var fontSize: CGFloat = 0
         private var highlightTask: Task<Void, Never>?
+        private var lastNavigationID: UUID?
 
         init(_ parent: CodeEditor) { self.parent = parent }
 
@@ -92,6 +95,12 @@ struct CodeEditor: NSViewRepresentable {
             DispatchQueue.main.async { [weak self, weak editor] in
                 guard let self, parent.isActive, let editor, let window = editor.window else { return }
                 window.makeFirstResponder(editor)
+                if let navigation = parent.navigation, navigation.id != lastNavigationID {
+                    lastNavigationID = navigation.id
+                    let range = navigation.position.caret(in: editor.string as NSString)
+                    editor.setSelectedRange(range)
+                    editor.scrollRangeToVisible(range)
+                }
                 reportPosition(editor)
             }
         }
@@ -125,13 +134,14 @@ struct CodeEditor: NSViewRepresentable {
         fileprivate func style(_ editor: CodeTextView) {
             guard let storage = editor.textStorage, !editor.hasMarkedText() else { return }
             let newSize = parent.fontSize
+            let palette = parent.palette
             let font = NSFont.monospacedSystemFont(ofSize: newSize, weight: .regular)
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = 4
             paragraph.defaultTabInterval = font.maximumAdvancement.width * 4
             paragraph.tabStops = []
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: EditorPalette.text, .paragraphStyle: paragraph
+                .font: font, .foregroundColor: palette.editorText, .paragraphStyle: paragraph
             ]
             if fontSize != newSize {
                 editor.font = font
@@ -144,7 +154,7 @@ struct CodeEditor: NSViewRepresentable {
             if storage.length <= 250_000 {
                 let source = storage.string
                 for token in Syntax.pattern.matches(in: source, range: range) {
-                    let color = Syntax.color(for: token)
+                    let color = Syntax.color(for: token, palette: palette)
                     storage.addAttribute(.foregroundColor, value: color, range: token.range)
                 }
             }
@@ -159,17 +169,19 @@ private enum Syntax {
         #"(?m)(//[^\r\n]*|/\*[\s\S]*?\*/)|("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')|(^[\t ]*#[^\r\n]*)|\b(alignas|auto|bool|break|case|catch|char|class|concept|const|constexpr|continue|default|delete|do|double|else|enum|explicit|extern|float|for|friend|if|inline|int|long|namespace|new|noexcept|nullptr|operator|private|protected|public|requires|return|short|signed|static|struct|switch|template|this|throw|try|typedef|typename|union|unsigned|using|virtual|void|volatile|while)\b|\b(true|false|0[xX][0-9a-fA-F]+|\d+(?:\.\d+)?)\b|\b(std|size_t|string|vector|array|cout|cin|cerr|endl)\b"#
     )
 
-    static func color(for token: NSTextCheckingResult) -> NSColor {
-        if token.range(at: 1).location != NSNotFound { return EditorPalette.muted }
-        if token.range(at: 2).location != NSNotFound { return NSColor(srgbRed: 0.68, green: 0.89, blue: 0.72, alpha: 1) }
-        if token.range(at: 3).location != NSNotFound { return NSColor(srgbRed: 0.99, green: 0.68, blue: 0.76, alpha: 1) }
-        if token.range(at: 4).location != NSNotFound { return EditorPalette.accent }
-        if token.range(at: 5).location != NSNotFound { return NSColor(srgbRed: 1, green: 0.77, blue: 0.55, alpha: 1) }
-        return NSColor(srgbRed: 0.60, green: 0.79, blue: 1, alpha: 1)
+    static func color(for token: NSTextCheckingResult, palette: EditorPalette) -> NSColor {
+        if token.range(at: 1).location != NSNotFound { return palette.comment }
+        if token.range(at: 2).location != NSNotFound { return palette.string }
+        if token.range(at: 3).location != NSNotFound { return palette.directive }
+        if token.range(at: 4).location != NSNotFound { return palette.keyword }
+        if token.range(at: 5).location != NSNotFound { return palette.number }
+        return palette.symbol
     }
 }
 
 private final class CodeTextView: NSTextView {
+    var palette = EditorPalette(theme: .light, system: .light)
+
     override func insertTab(_ sender: Any?) {
         insertText("    ", replacementRange: selectedRange())
     }
@@ -187,11 +199,11 @@ private final class CodeTextView: NSTextView {
 
 private final class LineNumberRuler: NSRulerView {
     override func drawHashMarksAndLabels(in rect: NSRect) {
-        EditorPalette.canvas.setFill()
-        bounds.intersection(rect).fill()
-        guard let editor = clientView as? NSTextView,
+        guard let editor = clientView as? CodeTextView,
               let layout = editor.layoutManager, let container = editor.textContainer,
               let clip = scrollView?.contentView else { return }
+        editor.palette.editorBackground.setFill()
+        bounds.intersection(rect).fill()
 
         let origin = editor.textContainerOrigin
         let source = editor.string as NSString
@@ -209,7 +221,7 @@ private final class LineNumberRuler: NSRulerView {
         func drawNumber(at fragment: NSRect, character: Int) {
             let label = String(number) as NSString
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: character == selectedLine ? EditorPalette.accent : EditorPalette.muted
+                .font: font, .foregroundColor: character == selectedLine ? editor.palette.accentText : editor.palette.secondaryText
             ]
             let size = label.size(withAttributes: attributes)
             let point = convert(NSPoint(x: 0, y: fragment.minY + origin.y), from: editor)

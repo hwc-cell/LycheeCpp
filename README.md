@@ -36,9 +36,9 @@ open dist/LycheeCpp.app
 
 首次构建需要下载 SwiftTerm 依赖。脚本生成包含 Apple Silicon 和 Intel 两种架构的本地签名应用。运行 C++ 程序的 Mac 需要 Apple 命令行工具，可在终端运行 `xcode-select --install`。
 
-验证通过的每个版本都存放在 macOS「应用程序」的 LycheeCpp 子目录。归档脚本读取应用版本并保留已有版本：
+日常使用请打开 `/Applications/LycheeCpp.app`。以下命令会更新这个固定入口，并在「应用程序」的 LycheeCpp 子目录中按版本归档。
 
 ```sh
 ./install-release.sh dist/LycheeCpp.app
-# /Applications/LycheeCpp/<版本>/LycheeCpp.app
+open /Applications/LycheeCpp.app
 ```

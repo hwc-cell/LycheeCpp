@@ -19,11 +19,22 @@ trap 'rm -rf "$staging"; if [[ -n "$version_directory" ]]; then rmdir "$version_
 
 ditto "$bundle" "$staging/LycheeCpp.app"
 codesign --verify --strict "$staging/LycheeCpp.app"
-if ! mkdir "$root/$version"; then
-    printf 'Cannot reserve a new release directory: %s\n' "$root/$version" >&2
+archive="$root/$version/LycheeCpp.app"
+if mkdir "$root/$version" 2>/dev/null; then
+    version_directory="$root/$version"
+    mv "$staging/LycheeCpp.app" "$archive"
+    version_directory=""
+elif ! diff -qr "$staging/LycheeCpp.app" "$archive" >/dev/null; then
+    printf 'An existing release differs from this build: %s\n' "$archive" >&2
     exit 1
 fi
-version_directory="$root/$version"
-mv "$staging/LycheeCpp.app" "$version_directory/LycheeCpp.app"
-printf '%s\n' "$version_directory/LycheeCpp.app"
-version_directory=""
+codesign --verify --strict "$archive"
+printf '%s\n' "$archive"
+
+# A custom output folder is for archive-only exports.
+if [[ "$root" == /Applications/LycheeCpp ]]; then
+    xcrun swift "$(dirname "$0")/Scripts/InstallCurrent.swift" "$archive"
+    codesign --verify --strict /Applications/LycheeCpp.app
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/LycheeCpp.app
+    printf '%s\n' /Applications/LycheeCpp.app
+fi

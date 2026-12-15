@@ -42,7 +42,7 @@ struct WorkspacePanel: View {
             switch workspace.bottomPanel {
             case .output:
                 output
-                if workspace.runner.acceptsInput {
+                if workspace.runner.showsInput {
                     ProgramInput(runner: workspace.runner)
                 }
             case .problems: problems
@@ -210,11 +210,7 @@ private struct ProgramInput: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .overlay(alignment: .top) { Divider() }
-        .task {
-            // Keep focus in the editor for programs that exit immediately.
-            try? await Task.sleep(for: .milliseconds(120))
-            if !Task.isCancelled && runner.acceptsInput { focused = true }
-        }
+        .onAppear { focused = true }
     }
 
     private func send() {

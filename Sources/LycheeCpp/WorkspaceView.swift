@@ -17,7 +17,7 @@ struct WorkspaceView: View {
                     fileList.frame(width: 196)
                 }
                 GeometryReader { layout in
-                    let minimum: CGFloat = workspace.runner.acceptsInput && workspace.bottomPanel == .output ? 146 : 100
+                    let minimum: CGFloat = workspace.runner.showsInput && workspace.bottomPanel == .output ? 146 : 100
                     let maximum = max(minimum, layout.size.height - 170)
                     let baseHeight = min(maximum, max(minimum, panelHeight))
                     let height = min(maximum, max(minimum, baseHeight - resizeOffset))

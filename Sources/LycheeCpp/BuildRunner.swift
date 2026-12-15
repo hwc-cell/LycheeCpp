@@ -34,6 +34,8 @@ final class BuildRunner {
     private var pendingInput = Data()
     var inputLine = ""
     var acceptsInput: Bool { phase == .running && inputWriter != nil && !stopping }
+    private var inputRequested = false
+    var showsInput: Bool { acceptsInput && inputRequested }
     var sendingInput: Bool { !pendingInput.isEmpty }
     private var stopping = false
     private var outputTail = Data()
@@ -140,6 +142,22 @@ final class BuildRunner {
         return pipe.fileHandleForReading
     }
 
+    func showInput() {
+        if acceptsInput { inputRequested = true }
+    }
+
+    private func checkForInputRequest() {
+        guard !inputRequested, acceptsInput, let process, process.isRunning else { return }
+        // The read end reports PIPE_WANTR only when the program blocks on stdin.
+        // Keep the field visible between reads so multi-line input retains focus.
+        var info = pipe_fdinfo()
+        let size = Int32(MemoryLayout<pipe_fdinfo>.stride)
+        let count = proc_pidfdinfo(process.processIdentifier, STDIN_FILENO, PROC_PIDFDPIPEINFO, &info, size)
+        if count == size && info.pipeinfo.pipe_status & PIPE_WANTR != 0 {
+            inputRequested = true
+        }
+    }
+
     func sendLine() {
         guard acceptsInput, !sendingInput else { return }
         pendingInput = Data((inputLine + "\n").utf8)
@@ -162,6 +180,7 @@ final class BuildRunner {
     func endInput() {
         try? inputWriter?.close()
         inputWriter = nil
+        inputRequested = false
         pendingInput = Data()
         inputLine = ""
     }
@@ -209,6 +228,7 @@ final class BuildRunner {
             MainActor.assumeIsolated {
                 self?.readOutput()
                 self?.flushInput()
+                self?.checkForInputRequest()
             }
         }
     }

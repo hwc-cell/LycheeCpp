@@ -146,6 +146,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let build = addMenu("运行", to: main)
         add("编译", action: #selector(buildFile), key: "b", to: build, target: self)
         add("编译并运行", action: #selector(runFile), key: "r", to: build, target: self)
+        add("显示程序输入", action: #selector(showProgramInput), to: build, target: self)
         add("停止", action: #selector(stopRun), key: ".", to: build, target: self)
 
         let windows = addMenu("窗口", to: main)
@@ -179,6 +180,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return workspace.activeFile != nil
         case #selector(runFile), #selector(buildFile):
             return workspace.activeFile?.isRunnable == true && !workspace.runner.isBusy
+        case #selector(showProgramInput):
+            return workspace.runner.acceptsInput
         case #selector(stopRun):
             return workspace.runner.isBusy
         default:
@@ -221,5 +224,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func resetFont() { workspace.preferences.fontSize = 15 }
     @objc private func buildFile() { workspace.build(run: false) }
     @objc private func runFile() { workspace.build(run: true) }
+    @objc private func showProgramInput() {
+        workspace.showsConsole = true
+        workspace.bottomPanel = .output
+        workspace.runner.showInput()
+    }
     @objc private func stopRun() { workspace.runner.stop() }
 }

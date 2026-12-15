@@ -131,6 +131,26 @@ struct BuildRunnerTests {
         #expect(workspace.runner.phase == .success)
     }
 
+    @Test func outputOnlyProgramNeverRevealsInput() async throws {
+        let runner = BuildRunner()
+        try await startInteractive(runner, source: """
+            #include <cstdio>
+            #include <unistd.h>
+            int main() {
+                puts("cin >> a");
+                fflush(stdout);
+                usleep(450000);
+            }
+            """)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+        while runner.isBusy && ContinuousClock.now < deadline {
+            #expect(!runner.showsInput)
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(runner.phase == .success)
+        #expect(runner.output.contains("cin >> a"))
+    }
+
     @Test func emptyPresetWaitsForCinAndEchoesEnteredNumber() async throws {
         let runner = BuildRunner()
         let source = """
@@ -144,8 +164,11 @@ struct BuildRunnerTests {
         }
         """
         try await startInteractive(runner, source: source)
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(runner.acceptsInput)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while !runner.showsInput && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(runner.showsInput)
         runner.inputLine = "78521"
         runner.sendLine()
         await waitForEnd(runner)

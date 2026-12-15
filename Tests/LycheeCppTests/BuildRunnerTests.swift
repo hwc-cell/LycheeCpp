@@ -106,6 +106,98 @@ struct BuildRunnerTests {
         #expect(runner.diagnostics.contains { $0.severity == .error && $0.message.contains("unused") })
     }
 
+    @Test func offersStreamFixOnlyForUnchangedSourceAtReportedLocations() async throws {
+        let workspace = Workspace()
+        let file = try #require(workspace.activeFile)
+        file.text = """
+        #include <iostream>
+        int main() {
+            int a;
+            cin >> a; // cout
+            cout << a;
+            return 0;
+        }
+        """
+        workspace.build(run: false)
+        await waitForEnd(workspace.runner)
+        let fix = try #require(workspace.streamFix)
+        #expect(fix.names == "cin、cout")
+        let fixed = (file.text as NSString).replacingCharacters(in: fix.range, with: fix.replacement)
+        #expect(fixed.contains("std::cin >> a; // cout\n    std::cout << a;"))
+        file.text = fixed
+        #expect(workspace.streamFix == nil)
+        workspace.build(run: false)
+        await waitForEnd(workspace.runner)
+        #expect(workspace.runner.phase == .success)
+    }
+
+    @Test func emptyPresetWaitsForCinAndEchoesEnteredNumber() async throws {
+        let runner = BuildRunner()
+        let source = """
+        #include <iostream>
+        using namespace std;
+        int main() {
+            int a;
+            cin >> a;
+            cout << a;
+            return 0;
+        }
+        """
+        try await startInteractive(runner, source: source)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(runner.acceptsInput)
+        runner.inputLine = "78521"
+        runner.sendLine()
+        await waitForEnd(runner)
+        #expect(runner.phase == .success)
+        #expect(runner.output.contains("\n78521\n"))
+        #expect(!runner.acceptsInput)
+    }
+
+    @Test func interactiveInputHandlesMultipleLinesAndEndOfFile() async throws {
+        let runner = BuildRunner()
+        try await startInteractive(runner, source: """
+            #include <iostream>
+            #include <string>
+            int main() {
+                std::string line;
+                while (std::getline(std::cin, line)) std::cout << "[" << line << "]";
+            }
+            """)
+        for line in ["荔枝 123", "", "next"] {
+            runner.inputLine = line
+            runner.sendLine()
+        }
+        runner.endInput()
+        await waitForEnd(runner)
+        #expect(runner.output.contains("[荔枝 123][][next]"))
+        #expect(runner.phase == .success)
+    }
+
+    @Test func stoppingBlockedInputDiscardsUnsentData() async throws {
+        let runner = BuildRunner()
+        try await startInteractive(runner, source: "#include <unistd.h>\nint main() { pause(); }")
+        runner.inputLine = String(repeating: "x", count: 500_000)
+        runner.sendLine()
+        runner.stop()
+        await waitForEnd(runner)
+        #expect(runner.phase == .stopped)
+        #expect(!runner.acceptsInput)
+        #expect(!runner.sendingInput)
+        #expect(runner.inputLine.isEmpty)
+    }
+
+    private func startInteractive(_ runner: BuildRunner, source: String) async throws {
+        runner.start(source: source, url: nil, name: "main.cpp", standard: "c++20",
+                     configuration: RunConfiguration(), run: true)
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(15))
+        while runner.phase == .compiling && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        try #require(runner.acceptsInput)
+    }
+
     private func waitForEnd(_ runner: BuildRunner) async {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(15))

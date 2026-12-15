@@ -30,6 +30,11 @@ final class BuildRunner {
     private var folder: URL?
     private var log: FileHandle?
     private var timer: Timer?
+    private var inputWriter: FileHandle?
+    private var pendingInput = Data()
+    var inputLine = ""
+    var acceptsInput: Bool { phase == .running && inputWriter != nil && !stopping }
+    var sendingInput: Bool { !pendingInput.isEmpty }
     private var stopping = false
     private var outputTail = Data()
     private var outputWasTrimmed = false
@@ -66,7 +71,7 @@ final class BuildRunner {
                 URL(fileURLWithPath: "/usr/bin/xcrun"),
                 arguments: ["clang++"] + flags + ["-fdiagnostics-color=never", "-fdiagnostics-absolute-paths",
                                                 sourceURL.path, "-o", executable.path],
-                directory: directory, stdin: nil
+                directory: directory, stdin: .nullDevice
             ) { [weak self] code in
                 guard let self else { return }
                 if code != 0 {
@@ -105,9 +110,9 @@ final class BuildRunner {
         append("\n› 运行 \(name)\n")
         do {
             let directory = try configuration.directory(defaultingTo: sourceDirectory)
-            let stdin = executable.deletingLastPathComponent().appendingPathComponent("stdin.txt")
-            try configuration.standardInput.write(to: stdin, atomically: true, encoding: .utf8)
-            try launch(executable, arguments: configuration.argumentList, directory: directory, stdin: stdin) { [weak self] code in
+            let reader = try prepareInput(configuration.standardInput, in: executable.deletingLastPathComponent())
+            defer { try? reader.close() }
+            try launch(executable, arguments: configuration.argumentList, directory: directory, stdin: reader) { [weak self] code in
                 self?.append("\n程序已退出（退出码 \(code)）。\n")
                 self?.finish(code == 0 ? .success : .failed)
             }
@@ -117,8 +122,52 @@ final class BuildRunner {
         }
     }
 
+    private func prepareInput(_ preset: String, in folder: URL) throws -> FileHandle {
+        if !preset.isEmpty {
+            let file = folder.appendingPathComponent("stdin.txt")
+            try preset.write(to: file, atomically: true, encoding: .utf8)
+            return try FileHandle(forReadingFrom: file)
+        }
+
+        let pipe = Pipe()
+        let writer = pipe.fileHandleForWriting
+        // A full pipe or an already-exited child must never stall or terminate the editor.
+        guard fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1) != -1,
+              fcntl(writer.fileDescriptor, F_SETFL, O_NONBLOCK) != -1 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        inputWriter = writer
+        return pipe.fileHandleForReading
+    }
+
+    func sendLine() {
+        guard acceptsInput, !sendingInput else { return }
+        pendingInput = Data((inputLine + "\n").utf8)
+        inputLine = ""
+        flushInput()
+    }
+
+    private func flushInput() {
+        guard let inputWriter, !pendingInput.isEmpty else { return }
+        let count = pendingInput.withUnsafeBytes { buffer in
+            Darwin.write(inputWriter.fileDescriptor, buffer.baseAddress, buffer.count)
+        }
+        if count > 0 {
+            pendingInput.removeFirst(count)
+        } else if count < 0 && errno != EAGAIN && errno != EINTR {
+            endInput()
+        }
+    }
+
+    func endInput() {
+        try? inputWriter?.close()
+        inputWriter = nil
+        pendingInput = Data()
+        inputLine = ""
+    }
+
     private func launch(
-        _ executable: URL, arguments: [String], directory: URL, stdin: URL?,
+        _ executable: URL, arguments: [String], directory: URL, stdin: FileHandle,
         completion: @escaping @MainActor (Int32) -> Void
     ) throws {
         let pipe = Pipe()
@@ -128,8 +177,6 @@ final class BuildRunner {
             throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
         }
         log = reader
-        let inputReader = try stdin.map { try FileHandle(forReadingFrom: $0) }
-        defer { try? inputReader?.close() }
 
         let child = Process()
         child.executableURL = executable
@@ -137,7 +184,7 @@ final class BuildRunner {
         child.currentDirectoryURL = directory
         child.standardOutput = pipe
         child.standardError = pipe
-        child.standardInput = inputReader ?? FileHandle.nullDevice
+        child.standardInput = stdin
         child.terminationHandler = { [weak self] completed in
             let code = completed.terminationStatus
             Task { @MainActor [weak self] in
@@ -159,7 +206,10 @@ final class BuildRunner {
         try child.run()
         process = child
         timer = Timer.scheduledTimer(withTimeInterval: 0.10, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.readOutput() }
+            MainActor.assumeIsolated {
+                self?.readOutput()
+                self?.flushInput()
+            }
         }
     }
 
@@ -203,6 +253,7 @@ final class BuildRunner {
     }
 
     private func finish(_ finalPhase: Phase) {
+        endInput()
         stopReading()
         if let folder { try? FileManager.default.removeItem(at: folder) }
         folder = nil

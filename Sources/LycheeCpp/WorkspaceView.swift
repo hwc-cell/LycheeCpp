@@ -17,12 +17,14 @@ struct WorkspaceView: View {
                     fileList.frame(width: 196)
                 }
                 GeometryReader { layout in
-                    let maximum = max(94, layout.size.height - 170)
-                    let height = min(maximum, max(94, panelHeight - resizeOffset))
+                    let minimum: CGFloat = workspace.runner.acceptsInput && workspace.bottomPanel == .output ? 146 : 100
+                    let maximum = max(minimum, layout.size.height - 170)
+                    let baseHeight = min(maximum, max(minimum, panelHeight))
+                    let height = min(maximum, max(minimum, baseHeight - resizeOffset))
                     VStack(spacing: 0) {
                         editorCard
                         if workspace.showsConsole {
-                            resizeHandle(height: height, maximum: maximum)
+                            resizeHandle(height: baseHeight, minimum: minimum, maximum: maximum)
                             WorkspacePanel(workspace: workspace, palette: palette)
                                 .frame(height: height)
                                 .clipShape(.rect(cornerRadius: 9))
@@ -81,7 +83,7 @@ struct WorkspaceView: View {
                                 if file.isEdited { editedDot }
                             }
                             .foregroundStyle(selected ? palette.accent : palette.ink)
-                            .padding(.horizontal, 9).frame(height: 31)
+                            .padding(.horizontal, 10).padding(.vertical, 7).frame(minHeight: 32)
                             .background(selected ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 7))
                             .contentShape(Rectangle())
                         }
@@ -124,8 +126,8 @@ struct WorkspaceView: View {
                                 }
                                 .foregroundStyle(selected ? palette.ink : palette.muted)
                                 .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                                .padding(.leading, 9).padding(.trailing, 4)
-                                .frame(height: 27)
+                                .padding(.leading, 11).padding(.trailing, 5)
+                                .padding(.vertical, 6).frame(minHeight: 29)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -134,7 +136,7 @@ struct WorkspaceView: View {
                             ChromeIconButton(file.isEdited ? "关闭 \(file.name)（有未保存修改）" : "关闭 \(file.name)",
                                              icon: file.isEdited ? "circle.fill" : "xmark",
                                              palette: palette, size: file.isEdited ? 6 : 8) { workspace.close(file) }
-                                .padding(.trailing, 3)
+                                .padding(.trailing, 5)
                         }
                         .background(selected ? palette.editor : .clear, in: RoundedRectangle(cornerRadius: 6))
                         .overlay {
@@ -152,7 +154,7 @@ struct WorkspaceView: View {
                 if let id { proxy.scrollTo(id) }
             }
         }
-        .frame(height: 38)
+        .frame(height: 42)
         .background(palette.panel)
     }
 
@@ -233,7 +235,7 @@ struct WorkspaceView: View {
         }
     }
 
-    private func resizeHandle(height: CGFloat, maximum: CGFloat) -> some View {
+    private func resizeHandle(height: CGFloat, minimum: CGFloat, maximum: CGFloat) -> some View {
         Capsule().fill(palette.border)
             .frame(width: 25, height: 2)
             .frame(maxWidth: .infinity)
@@ -241,10 +243,10 @@ struct WorkspaceView: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($resizeOffset) { value, offset, _ in offset = value.translation.height }
-                .onEnded { value in panelHeight = min(maximum, max(94, panelHeight - value.translation.height)) })
+                .onEnded { value in panelHeight = min(maximum, max(minimum, height - value.translation.height)) })
             .accessibilityLabel("下方面板高度")
             .accessibilityAdjustableAction { direction in
-                panelHeight = min(maximum, max(94, height + (direction == .increment ? 20 : -20)))
+                panelHeight = min(maximum, max(minimum, height + (direction == .increment ? 20 : -20)))
             }
     }
 

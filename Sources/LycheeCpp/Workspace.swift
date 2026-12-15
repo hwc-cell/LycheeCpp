@@ -9,6 +9,7 @@ final class SourceFile: Identifiable {
     let untitledName: String
     var text: String
     var runConfiguration = RunConfiguration()
+    @ObservationIgnored weak var editor: CodeTextView?
     private var savedText: String
 
     var name: String { url?.lastPathComponent ?? untitledName }
@@ -67,6 +68,7 @@ final class Workspace {
     let runner = BuildRunner()
     let terminal = TerminalSession()
     private var lastBuiltFileID: UUID?
+    private var lastBuiltText = ""
     private var nextFileNumber = 1
 
     var activeFile: SourceFile? { files.first { $0.id == selection } }
@@ -163,6 +165,7 @@ final class Workspace {
         showsConsole = true
         bottomPanel = .output
         lastBuiltFileID = file.id
+        lastBuiltText = file.text
         runner.start(
             source: file.text, url: file.url, name: file.name,
             standard: standard, configuration: file.runConfiguration, options: preferences.buildOptions, run: run
@@ -183,6 +186,22 @@ final class Workspace {
         let sourceDirectory = activeFile?.url?.deletingLastPathComponent()
         let directory = preferences.terminalDirectory == .source ? sourceDirectory ?? home : home
         terminal.start(shell: preferences.shell, directory: directory)
+    }
+
+    var streamFix: StreamFix? {
+        guard runner.phase == .failed, let file = activeFile, file.id == lastBuiltFileID,
+              file.text.utf8.elementsEqual(lastBuiltText.utf8),
+              let url = runner.compiledSourceURL else { return nil }
+        return StreamFix(source: file.text, url: url, diagnostics: runner.diagnostics)
+    }
+
+    func applyStreamFix() {
+        guard let fix = streamFix, let editor = activeFile?.editor,
+              !editor.hasMarkedText(), editor.string.utf8.elementsEqual(lastBuiltText.utf8) else { return }
+        editor.window?.makeFirstResponder(editor)
+        editor.breakUndoCoalescing()
+        editor.insertText(fix.replacement, replacementRange: fix.range)
+        editor.breakUndoCoalescing()
     }
 
     func canJump(to diagnostic: BuildDiagnostic) -> Bool {

@@ -26,6 +26,7 @@ struct CodeEditor: NSViewRepresentable {
         scroll.layer?.masksToBounds = true
 
         let editor = CodeTextView(usingTextLayoutManager: false)
+        file.editor = editor
         editor.frame = scroll.contentView.bounds
         editor.string = file.text
         editor.setAccessibilityLabel("C++ 代码编辑器")
@@ -102,6 +103,9 @@ struct CodeEditor: NSViewRepresentable {
         var fontSize: CGFloat = 0
         private var highlightTask: Task<Void, Never>?
         private var lastNavigationID: UUID?
+        private let history = UndoManager()
+
+        func undoManager(for view: NSTextView) -> UndoManager? { history }
 
         init(_ parent: CodeEditor) { self.parent = parent }
 

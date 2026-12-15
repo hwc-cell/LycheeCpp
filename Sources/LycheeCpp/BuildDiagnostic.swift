@@ -69,3 +69,36 @@ struct BuildDiagnosticBuffer {
         }
     }
 }
+
+/// Offer a single undoable edit only at locations Clang marked undeclared.
+struct StreamFix {
+    let range: NSRange
+    let replacement: String
+    let names: String
+
+    init?(source: String, url: URL, diagnostics: [BuildDiagnostic]) {
+        guard source.range(of: #"(?m)^\s*#\s*include\s*<iostream>"#, options: .regularExpression) != nil else { return nil }
+        let text = source as NSString
+        let sourceURL = url.resolvingSymlinksInPath()
+        var references: [Int: String] = [:]
+        for diagnostic in diagnostics where diagnostic.severity == .error {
+            guard let location = diagnostic.location,
+                  let name = ["cin", "cout"].first(where: {
+                      diagnostic.message.hasPrefix("use of undeclared identifier '\($0)'")
+                  }),
+                  location.url.resolvingSymlinksInPath() == sourceURL else { continue }
+            let offset = location.position.caret(in: text).location
+            let token = NSRange(location: offset, length: name.utf16.count)
+            guard NSMaxRange(token) <= text.length, text.substring(with: token) == name else { continue }
+            references[offset] = name
+        }
+
+        let offsets = references.keys.sorted()
+        guard let first = offsets.first, let last = offsets.last, let lastName = references[last] else { return nil }
+        range = NSRange(location: first, length: last + lastName.utf16.count - first)
+        let edit = NSMutableString(string: text.substring(with: range))
+        for offset in offsets.reversed() { edit.insert("std::", at: offset - first) }
+        replacement = edit as String
+        names = Set(references.values).sorted().joined(separator: "、")
+    }
+}

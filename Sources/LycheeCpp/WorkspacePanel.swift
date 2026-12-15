@@ -15,6 +15,7 @@ struct WorkspacePanel: View {
                 if workspace.bottomPanel == .terminal {
                     Text(workspace.terminal.state.title)
                         .font(.system(size: 11)).foregroundStyle(palette.muted)
+                        .lineLimit(1).truncationMode(.tail)
                     if workspace.terminal.state == .running {
                         ChromeIconButton("结束终端会话", icon: "stop.circle", palette: palette, size: 13) {
                             workspace.terminal.stop()
@@ -35,11 +36,15 @@ struct WorkspacePanel: View {
                     workspace.showsConsole = false
                 }
             }
-            .padding(.horizontal, 8).frame(height: 36)
+            .padding(.horizontal, 9).padding(.vertical, 6)
 
             Rectangle().fill(palette.border).frame(height: 1)
             switch workspace.bottomPanel {
-            case .output: output
+            case .output:
+                output
+                if workspace.runner.acceptsInput {
+                    ProgramInput(runner: workspace.runner)
+                }
             case .problems: problems
             case .terminal:
                 TerminalPane(session: workspace.terminal, palette: palette, fontSize: workspace.preferences.terminalFontSize)
@@ -68,14 +73,15 @@ struct WorkspacePanel: View {
                 if count > 0 {
                     Text(count.formatted())
                         .font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
                         .background(palette.selected, in: Capsule())
                         .foregroundStyle(palette.accent)
                 }
             }
             .font(.system(size: 11, weight: selected ? .semibold : .medium))
             .foregroundStyle(selected ? palette.ink : palette.muted)
-            .padding(.horizontal, 8).frame(height: 25)
+            .fixedSize()
+            .padding(.horizontal, 10).padding(.vertical, 6)
             .background(selected ? palette.hover : .clear, in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }
@@ -110,6 +116,17 @@ struct WorkspacePanel: View {
     private var problems: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
+                if let fix = workspace.streamFix {
+                    HStack(spacing: 10) {
+                        Text("\(fix.names) 属于标准库，需要加上 std:: 前缀。")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("补上 std::") { workspace.applyStreamFix() }
+                            .fixedSize()
+                    }
+                    .font(.system(size: 12))
+                    .padding(8)
+                }
                 if workspace.runner.diagnostics.isEmpty {
                     Text(workspace.runner.phase == .ready ? "编译后可在这里检查错误和警告。" : "没有编译器报告的问题。")
                         .font(.system(size: 12)).foregroundStyle(palette.muted)
@@ -168,5 +185,40 @@ struct WorkspacePanel: View {
         case .warning: "exclamationmark.triangle.fill"
         case .note: "info.circle"
         }
+    }
+}
+
+private struct ProgramInput: View {
+    @Bindable var runner: BuildRunner
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("输入内容，按回车发送", text: $runner.inputLine)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 13, design: .monospaced))
+                .accessibilityLabel("程序标准输入")
+                .focused($focused)
+                .onSubmit(send)
+            Button("发送", action: send)
+                .fixedSize()
+                .disabled(runner.sendingInput)
+            Button("结束输入") { runner.endInput() }
+                .fixedSize()
+                .disabled(runner.sendingInput || !runner.inputLine.isEmpty)
+                .help("向程序发送文件结束符（EOF）")
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .overlay(alignment: .top) { Divider() }
+        .task {
+            // Keep focus in the editor for programs that exit immediately.
+            try? await Task.sleep(for: .milliseconds(120))
+            if !Task.isCancelled && runner.acceptsInput { focused = true }
+        }
+    }
+
+    private func send() {
+        runner.sendLine()
+        focused = true
     }
 }

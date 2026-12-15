@@ -10,6 +10,7 @@ struct AppWordmark: View {
                 .font(.system(size: 14, weight: .semibold))
         }
         .fixedSize()
+        .padding(.horizontal, 8)
     }
 }
 
@@ -77,17 +78,31 @@ struct WorkspaceToolbar: View {
                 if workspace.runner.isBusy { workspace.runner.stop() }
                 else { workspace.build(run: true) }
             } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: workspace.runner.isBusy ? "stop.fill" : "play.fill").accessibilityHidden(true)
-                    Text(workspace.runner.isBusy ? "停止" : "运行")
-                }
+                Label(workspace.runner.isBusy ? "停止" : "运行",
+                      systemImage: workspace.runner.isBusy ? "stop.fill" : "play.fill")
+                    .labelStyle(.titleAndIcon)
+                    .padding(.horizontal, 5)
+                    .fixedSize()
             }
-            .buttonStyle(PrimaryRunStyle(stopping: workspace.runner.isBusy))
+            .modifier(RunButtonAppearance())
+            .buttonBorderShape(.capsule)
+            .tint(workspace.runner.isBusy ? .red : .indigo)
             .disabled(workspace.activeFile?.isRunnable != true && !workspace.runner.isBusy)
             .help(workspace.runner.isBusy ? "停止 ⌘." : "编译并运行 ⌘R")
         }
+        .padding(.horizontal, 7)
         .controlSize(.regular)
         .fixedSize()
+    }
+}
+
+private struct RunButtonAppearance: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.buttonStyle(.glassProminent)
+        } else {
+            content.buttonStyle(.borderedProminent)
+        }
     }
 }
 
@@ -137,7 +152,11 @@ private struct RunOptionsView: View {
         Text("每行一个参数，路径里的空格可以直接输入。")
             .font(.system(size: 11))
             .foregroundStyle(palette.muted)
-        inputField("标准输入", text: $file.runConfiguration.standardInput, height: 64)
+        inputField("预填标准输入", text: $file.runConfiguration.standardInput, height: 64)
+        Text("留空时可在「输出」中逐行输入。预填内容读完后自动结束输入。")
+            .font(.system(size: 11))
+            .foregroundStyle(palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
 
         VStack(alignment: .leading, spacing: 6) {
             Text("工作目录").font(.system(size: 12, weight: .semibold))
@@ -149,9 +168,9 @@ private struct RunOptionsView: View {
                     .help(file.runConfiguration.workingDirectory?.path ?? "")
                 Spacer(minLength: 4)
                 if file.runConfiguration.workingDirectory != nil {
-                    Button("恢复默认") { file.runConfiguration.workingDirectory = nil }
+                    Button("恢复默认") { file.runConfiguration.workingDirectory = nil }.fixedSize()
                 }
-                Button("选择…", action: chooseDirectory)
+                Button("选择…", action: chooseDirectory).fixedSize()
             }
         }
     }
@@ -220,28 +239,5 @@ private struct ChromeButtonStyle: ButtonStyle {
                         in: RoundedRectangle(cornerRadius: 6))
             .opacity(enabled ? 1 : 0.45)
             .onHover { hovered = $0 }
-    }
-}
-
-private struct PrimaryRunStyle: ButtonStyle {
-    let stopping: Bool
-    @Environment(\.isEnabled) private var enabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background {
-                RoundedRectangle(cornerRadius: 7).fill(
-                    LinearGradient(
-                        colors: stopping ? [Color(red: 0.69, green: 0.20, blue: 0.38), Color(red: 0.55, green: 0.18, blue: 0.38)]
-                        : [Color(red: 0.39, green: 0.26, blue: 0.82), Color(red: 0.29, green: 0.30, blue: 0.76)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
-                )
-            }
-            .opacity(enabled ? configuration.isPressed ? 0.83 : 1 : 0.42)
     }
 }

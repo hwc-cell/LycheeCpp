@@ -95,6 +95,17 @@ struct BuildRunnerTests {
         #expect(!runner.output.contains("› 运行"))
     }
 
+    @Test func appliesWarningPolicyAndOptimization() async {
+        let runner = BuildRunner()
+        let options = BuildOptions(optimization: .speed, extraWarnings: true, warningsAsErrors: true)
+        runner.start(source: "int main() { int unused; return 0; }", url: nil, name: "warnings.cpp",
+                     standard: "c++20", configuration: RunConfiguration(), options: options, run: false)
+        await waitForEnd(runner)
+        #expect(runner.phase == .failed)
+        #expect(runner.output.contains("-O2 -Wall -Wextra -Werror"))
+        #expect(runner.diagnostics.contains { $0.severity == .error && $0.message.contains("unused") })
+    }
+
     private func waitForEnd(_ runner: BuildRunner) async {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(15))

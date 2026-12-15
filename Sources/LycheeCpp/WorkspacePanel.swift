@@ -7,10 +7,24 @@ struct WorkspacePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                tab(.output, title: "输出", icon: "terminal")
+                tab(.output, title: "输出", icon: "text.alignleft")
                 tab(.problems, title: "问题", icon: "exclamationmark.circle",
                     count: workspace.runner.diagnostics.count { $0.severity != .note })
+                tab(.terminal, title: "终端", icon: "terminal")
                 Spacer()
+                if workspace.bottomPanel == .terminal {
+                    Text(workspace.terminal.state.title)
+                        .font(.system(size: 11)).foregroundStyle(palette.muted)
+                    if workspace.terminal.state == .running {
+                        ChromeIconButton("结束终端会话", icon: "stop.circle", palette: palette, size: 13) {
+                            workspace.terminal.stop()
+                        }
+                    } else {
+                        ChromeIconButton("启动终端会话", icon: "arrow.clockwise", palette: palette, size: 12) {
+                            workspace.startTerminal()
+                        }
+                    }
+                }
                 if workspace.bottomPanel == .output {
                     ChromeIconButton("清空输出", icon: "trash", palette: palette, size: 12) {
                         workspace.runner.clear()
@@ -24,8 +38,21 @@ struct WorkspacePanel: View {
             .padding(.horizontal, 8).frame(height: 36)
 
             Rectangle().fill(palette.border).frame(height: 1)
-            if workspace.bottomPanel == .output { output }
-            else { problems }
+            switch workspace.bottomPanel {
+            case .output: output
+            case .problems: problems
+            case .terminal:
+                TerminalPane(session: workspace.terminal, palette: palette, fontSize: workspace.preferences.terminalFontSize)
+                    .padding(.leading, 8)
+                    .background(palette.editor)
+                    .onAppear {
+                        DispatchQueue.main.async {
+                            guard workspace.showsConsole && workspace.bottomPanel == .terminal else { return }
+                            if workspace.terminal.state == .idle { workspace.startTerminal() }
+                            else { workspace.terminal.focus() }
+                        }
+                    }
+            }
         }
         .background(palette.panel)
     }

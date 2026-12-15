@@ -17,6 +17,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private let controlsID = NSToolbarItem.Identifier("LycheeCpp.Controls")
     private let workspace = Workspace()
     private var window: NSWindow?
+    private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = workspace.theme.appearance
@@ -62,7 +63,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             item.view = NSHostingView(rootView: AppWordmark())
         case controlsID:
             item.label = "显示与编译"
-            item.view = NSHostingView(rootView: WorkspaceToolbar(workspace: workspace))
+            item.view = NSHostingView(rootView: WorkspaceToolbar(workspace: workspace) { [weak self] in
+                self?.showPreferences()
+            })
         default:
             return nil
         }
@@ -80,6 +83,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard workspace.confirmClosingAll() else { return .terminateCancel }
+        workspace.terminal.close()
         guard workspace.runner.isBusy else { return .terminateNow }
         workspace.runner.stop()
         Task {
@@ -94,6 +98,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         NSApp.mainMenu = main
         let app = addMenu("LycheeCpp", to: main)
         add("关于 LycheeCpp", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), to: app, target: NSApp)
+        app.addItem(.separator())
+        add("设置…", action: #selector(showPreferences), key: ",", to: app, target: self)
         app.addItem(.separator())
         add("隐藏 LycheeCpp", action: #selector(NSApplication.hide(_:)), key: "h", to: app, target: NSApp)
         add("退出 LycheeCpp", action: #selector(NSApplication.terminate(_:)), key: "q", to: app, target: NSApp)
@@ -118,6 +124,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let find = add("查找…", action: #selector(NSTextView.performFindPanelAction(_:)), key: "f", to: edit)
         find.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
         add("转到行…", action: #selector(goToLine), key: "l", to: edit, target: self)
+        let complete = add("显示代码补全", action: #selector(NSTextView.complete(_:)), key: "\u{1b}", to: edit)
+        complete.keyEquivalentModifierMask = [.option]
 
         let view = addMenu("显示", to: main)
         let appearance = addMenu("主题", to: view)
@@ -130,6 +138,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         add("缩小编辑器字体", action: #selector(shrinkFont), key: "-", to: view, target: self)
         add("重置编辑器字体", action: #selector(resetFont), key: "0", to: view, target: self)
         view.addItem(.separator())
+        let terminal = add("显示或隐藏终端", action: #selector(toggleTerminal), key: "`", to: view, target: self)
+        terminal.keyEquivalentModifierMask = [.control]
         let fullScreen = add("进入或退出全屏", action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", to: view)
         fullScreen.keyEquivalentModifierMask = [.command, .control]
 
@@ -181,6 +191,23 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             workspace.theme = theme
         }
     }
+    @objc private func showPreferences() {
+        if settingsWindow == nil {
+            let preferences = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 528, height: 350),
+                styleMask: [.titled, .closable], backing: .buffered, defer: false
+            )
+            preferences.title = "LycheeCpp 设置"
+            preferences.isReleasedWhenClosed = false
+            preferences.contentView = NSHostingView(rootView: PreferencesView(workspace: workspace))
+            preferences.center()
+            settingsWindow = preferences
+        }
+        settingsWindow?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    @objc private func toggleTerminal() { workspace.toggleTerminal() }
     @objc private func goToLine() { workspace.showsGoToLine = true }
     @objc private func newFile() { workspace.newFile() }
     @objc private func openFile() { workspace.openFiles() }
@@ -189,9 +216,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func closeFile() {
         if let file = workspace.activeFile { workspace.close(file) }
     }
-    @objc private func enlargeFont() { workspace.fontSize = min(30, workspace.fontSize + 1) }
-    @objc private func shrinkFont() { workspace.fontSize = max(9, workspace.fontSize - 1) }
-    @objc private func resetFont() { workspace.fontSize = 15 }
+    @objc private func enlargeFont() { workspace.preferences.fontSize = min(30, workspace.preferences.fontSize + 1) }
+    @objc private func shrinkFont() { workspace.preferences.fontSize = max(9, workspace.preferences.fontSize - 1) }
+    @objc private func resetFont() { workspace.preferences.fontSize = 15 }
     @objc private func buildFile() { workspace.build(run: false) }
     @objc private func runFile() { workspace.build(run: true) }
     @objc private func stopRun() { workspace.runner.stop() }

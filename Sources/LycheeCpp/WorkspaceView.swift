@@ -162,7 +162,9 @@ struct WorkspaceView: View {
             ForEach(workspace.files) { file in
                 let active = workspace.selection == file.id
                 CodeEditor(
-                    file: file, fontSize: workspace.fontSize, isActive: active,
+                    file: file, fontSize: CGFloat(workspace.preferences.fontSize),
+                    indentWidth: workspace.preferences.indentWidth, lineNumbers: workspace.preferences.lineNumbers,
+                    automaticCompletion: workspace.preferences.automaticCompletion, isActive: active,
                     palette: palette, navigation: workspace.navigation.flatMap { $0.fileID == file.id ? $0 : nil }
                 ) { row, column in
                     guard workspace.selection == file.id else { return }

@@ -34,7 +34,7 @@ final class SourceFile: Identifiable {
 @Observable
 final class Workspace {
     enum BottomPanel: String, CaseIterable {
-        case output, problems
+        case output, problems, terminal
     }
 
     private(set) var files = [SourceFile(name: "main.cpp", text: """
@@ -49,7 +49,7 @@ final class Workspace {
     var selection: UUID?
     var line = 1
     var column = 1
-    var fontSize: CGFloat = 15
+    let preferences = Preferences()
     var showsConsole = true
     var showsSidebar = true
     var bottomPanel = BottomPanel.output
@@ -65,6 +65,7 @@ final class Workspace {
     var showsGoToLine = false
     private(set) var navigation: EditorNavigation?
     let runner = BuildRunner()
+    let terminal = TerminalSession()
     private var lastBuiltFileID: UUID?
     private var nextFileNumber = 1
 
@@ -164,8 +165,24 @@ final class Workspace {
         lastBuiltFileID = file.id
         runner.start(
             source: file.text, url: file.url, name: file.name,
-            standard: standard, configuration: file.runConfiguration, run: run
+            standard: standard, configuration: file.runConfiguration, options: preferences.buildOptions, run: run
         )
+    }
+
+    func toggleTerminal() {
+        if showsConsole && bottomPanel == .terminal {
+            showsConsole = false
+        } else {
+            bottomPanel = .terminal
+            showsConsole = true
+        }
+    }
+
+    func startTerminal() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let sourceDirectory = activeFile?.url?.deletingLastPathComponent()
+        let directory = preferences.terminalDirectory == .source ? sourceDirectory ?? home : home
+        terminal.start(shell: preferences.shell, directory: directory)
     }
 
     func canJump(to diagnostic: BuildDiagnostic) -> Bool {

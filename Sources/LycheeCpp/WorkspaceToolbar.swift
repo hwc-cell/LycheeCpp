@@ -15,6 +15,7 @@ struct AppWordmark: View {
 
 struct WorkspaceToolbar: View {
     @Bindable var workspace: Workspace
+    let openSettings: () -> Void
     @Environment(\.colorScheme) private var colorScheme
     @State private var configurationOpen = false
 
@@ -28,6 +29,7 @@ struct WorkspaceToolbar: View {
                              icon: "rectangle.bottomthird.inset.filled", palette: palette) {
                 workspace.showsConsole.toggle()
             }
+            ChromeIconButton("设置", icon: "gearshape", palette: palette, action: openSettings)
             Menu {
                 Picker("主题", selection: $workspace.theme) {
                     ForEach(AppTheme.allCases) { theme in

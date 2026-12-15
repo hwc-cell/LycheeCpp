@@ -4,6 +4,9 @@ import SwiftUI
 struct CodeEditor: NSViewRepresentable {
     let file: SourceFile
     let fontSize: CGFloat
+    let indentWidth: Int
+    let lineNumbers: Bool
+    let automaticCompletion: Bool
     let isActive: Bool
     let palette: EditorPalette
     let navigation: EditorNavigation?
@@ -11,8 +14,9 @@ struct CodeEditor: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 560, height: 320))
+    func makeNSView(context: Context) -> CodeEditorHost {
+        let scroll = CompletionScrollView(frame: NSRect(x: 0, y: 0, width: 560, height: 320))
+        let host = CodeEditorHost(scroll: scroll)
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
@@ -35,6 +39,10 @@ struct CodeEditor: NSViewRepresentable {
         editor.isAutomaticTextReplacementEnabled = false
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.isContinuousSpellCheckingEnabled = false
+        editor.isAutomaticTextCompletionEnabled = false
+        editor.completionHost = host
+        editor.indentWidth = indentWidth
+        editor.automaticCompletion = automaticCompletion
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]
@@ -52,23 +60,29 @@ struct CodeEditor: NSViewRepresentable {
         gutter.ruleThickness = 49
         scroll.verticalRulerView = gutter
         scroll.hasVerticalRuler = true
-        scroll.rulersVisible = true
+        scroll.rulersVisible = lineNumbers
 
         context.coordinator.style(editor)
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         context.coordinator.focusWhenActive(editor)
-        return scroll
+        return host
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
+    func updateNSView(_ host: CodeEditorHost, context: Context) {
+        let scroll = host.scroll
         let coordinator = context.coordinator
         let becameActive = isActive && !coordinator.parent.isActive
         let moved = navigation?.id != coordinator.parent.navigation?.id
         let themeChanged = palette != coordinator.parent.palette
+        let indentationChanged = indentWidth != coordinator.parent.indentWidth
         coordinator.parent = self
         guard let editor = scroll.documentView as? CodeTextView else { return }
         if themeChanged { applyPalette(to: editor, scroll: scroll) }
-        if themeChanged || coordinator.fontSize != fontSize || editor.string != file.text {
+        if !isActive || !automaticCompletion && editor.automaticCompletion { editor.dismissCompletion() }
+        editor.automaticCompletion = automaticCompletion
+        editor.indentWidth = indentWidth
+        if scroll.rulersVisible != lineNumbers { scroll.rulersVisible = lineNumbers }
+        if themeChanged || indentationChanged || coordinator.fontSize != fontSize || editor.string != file.text {
             if editor.string != file.text { editor.string = file.text }
             coordinator.style(editor)
         }
@@ -119,6 +133,7 @@ struct CodeEditor: NSViewRepresentable {
 
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let editor = notification.object as? CodeTextView else { return }
+            editor.dismissCompletion()
             reportPosition(editor)
         }
 
@@ -138,7 +153,7 @@ struct CodeEditor: NSViewRepresentable {
             let font = NSFont.monospacedSystemFont(ofSize: newSize, weight: .regular)
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineSpacing = 4
-            paragraph.defaultTabInterval = font.maximumAdvancement.width * 4
+            paragraph.defaultTabInterval = font.maximumAdvancement.width * CGFloat(parent.indentWidth)
             paragraph.tabStops = []
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font, .foregroundColor: palette.editorText, .paragraphStyle: paragraph
@@ -179,11 +194,104 @@ private enum Syntax {
     }
 }
 
-private final class CodeTextView: NSTextView {
+final class CodeTextView: NSTextView {
     var palette = EditorPalette(theme: .light, system: .light)
+    var indentWidth = 4
+    var automaticCompletion = true
+    weak var completionHost: CodeEditorHost?
+
+    private var pendingCompletion: Task<Void, Never>?
+    private var suggestion: CppCompletion?
+    private var selectedSuggestion = 0
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.option, .command, .control, .shift])
+        if event.keyCode == 53, modifiers == .option {
+            complete(nil)
+            return
+        }
+        if let suggestion, modifiers.isEmpty {
+            switch event.keyCode {
+            case 125, 126:
+                let delta = event.keyCode == 125 ? 1 : -1
+                selectedSuggestion = (selectedSuggestion + delta + suggestion.candidates.count) % suggestion.candidates.count
+                showSuggestion()
+                return
+            case 36, 48, 76:
+                acceptSuggestion(selectedSuggestion)
+                return
+            case 53:
+                dismissCompletion()
+                return
+            default: break
+            }
+        }
+        dismissCompletion()
+        super.keyDown(with: event)
+    }
+
+    override func insertText(_ input: Any, replacementRange: NSRange) {
+        super.insertText(input, replacementRange: replacementRange)
+        guard automaticCompletion, !hasMarkedText(), let text = input as? String, text.count == 1,
+              text == ":" || text == "_" || text.allSatisfy({ $0.isLetter || $0.isNumber }) else { return }
+        pendingCompletion?.cancel()
+        let caret = selectedRange()
+        pendingCompletion = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(145))
+            guard !Task.isCancelled, let self, selectedRange() == caret, window?.firstResponder === self else { return }
+            queryCompletion(manually: false)
+        }
+    }
+
+    override func complete(_ sender: Any?) {
+        queryCompletion(manually: true)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        dismissCompletion()
+        return super.resignFirstResponder()
+    }
+
+    func dismissCompletion() {
+        pendingCompletion?.cancel()
+        pendingCompletion = nil
+        if suggestion != nil {
+            suggestion = nil
+            completionHost?.hideCompletion()
+        }
+    }
+
+    private func queryCompletion(manually: Bool) {
+        dismissCompletion()
+        let range = selectedRange()
+        guard !hasMarkedText(), range.length == 0,
+              let result = CppCompletionModel.shared.suggest(in: string as NSString, caret: range.location, manually: manually),
+              let host = completionHost else { return }
+        let capacity = min(7, max(2, Int((host.bounds.height - 28) / 23)))
+        suggestion = CppCompletion(replacementRange: result.replacementRange,
+                                   candidates: Array(result.candidates.prefix(capacity)))
+        selectedSuggestion = 0
+        showSuggestion()
+    }
+
+    private func showSuggestion() {
+        guard let suggestion, let host = completionHost, let window else { return }
+        let point = NSRange(location: suggestion.replacementRange.location, length: 0)
+        let anchor = host.convert(window.convertFromScreen(firstRect(forCharacterRange: point, actualRange: nil)), from: nil)
+        host.show(candidates: suggestion.candidates, selected: selectedSuggestion, beside: anchor, palette: palette) {
+            [weak self] index in self?.acceptSuggestion(index)
+        }
+    }
+
+    private func acceptSuggestion(_ index: Int) {
+        guard let suggestion, suggestion.candidates.indices.contains(index) else { return }
+        let word = suggestion.candidates[index]
+        dismissCompletion()
+        super.insertText(word, replacementRange: suggestion.replacementRange)
+    }
 
     override func insertTab(_ sender: Any?) {
-        insertText("    ", replacementRange: selectedRange())
+        insertText(String(repeating: " ", count: indentWidth), replacementRange: selectedRange())
     }
 
     override func insertNewline(_ sender: Any?) {
@@ -192,7 +300,8 @@ private final class CodeTextView: NSTextView {
         let line = source.lineRange(for: NSRange(location: range.location, length: 0))
         let before = source.substring(with: NSRange(location: line.location, length: range.location - line.location))
         let indent = String(before.prefix { $0 == " " || $0 == "\t" })
-        let extra = before.trimmingCharacters(in: .whitespaces).hasSuffix("{") ? "    " : ""
+        let extra = before.trimmingCharacters(in: .whitespaces).hasSuffix("{")
+            ? String(repeating: " ", count: indentWidth) : ""
         insertText("\n" + indent + extra, replacementRange: range)
     }
 }

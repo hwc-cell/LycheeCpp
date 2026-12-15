@@ -41,7 +41,7 @@ final class BuildRunner {
     }
 
     func start(source: String, url: URL?, name: String, standard: String,
-               configuration: RunConfiguration, run: Bool) {
+               configuration: RunConfiguration, options: BuildOptions = BuildOptions(), run: Bool) {
         guard !isBusy else { return }
         clear()
         diagnostics = []
@@ -60,11 +60,12 @@ final class BuildRunner {
             compiledSourceURL = sourceURL
             let directory = sourceURL.deletingLastPathComponent()
 
-            append("› clang++ -std=\(standard) \(name)\n")
+            let flags = ["-std=\(standard)"] + options.flags
+            append("› clang++ \(flags.joined(separator: " ")) \(name)\n")
             try launch(
                 URL(fileURLWithPath: "/usr/bin/xcrun"),
-                arguments: ["clang++", "-std=\(standard)", "-Wall", "-Wextra", "-fdiagnostics-color=never",
-                            "-fdiagnostics-absolute-paths", sourceURL.path, "-o", executable.path],
+                arguments: ["clang++"] + flags + ["-fdiagnostics-color=never", "-fdiagnostics-absolute-paths",
+                                                sourceURL.path, "-o", executable.path],
                 directory: directory, stdin: nil
             ) { [weak self] code in
                 guard let self else { return }

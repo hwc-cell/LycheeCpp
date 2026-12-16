@@ -30,6 +30,7 @@ done
 # Assemble the icon and ship the terminal dependency's redistribution notice.
 xcrun swift -module-cache-path "$scratch/SwiftModuleCache" Scripts/MakeIcon.swift \
     "$scratch/AppIcon.iconset" "$app/Contents/Resources/AppIcon.icns"
+cp Assets/Icons/*.png "$app/Contents/Resources/"
 cp Assets/SwiftTerm-LICENSE.txt "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
 ditto "$binaries/SwiftTerm_SwiftTerm.bundle" "$app/Contents/Resources/SwiftTerm_SwiftTerm.bundle"
 codesign --force --sign - "$app"

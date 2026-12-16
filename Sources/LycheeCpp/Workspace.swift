@@ -63,6 +63,12 @@ final class Workspace {
             NSApp.appearance = theme.appearance
         }
     }
+    var dockIcon = UserDefaults.standard.string(forKey: "dockIcon").flatMap(DockIcon.init(rawValue:)) ?? .original {
+        didSet {
+            UserDefaults.standard.set(dockIcon.rawValue, forKey: "dockIcon")
+            dockIcon.apply()
+        }
+    }
     var showsGoToLine = false
     private(set) var navigation: EditorNavigation?
     let runner = BuildRunner()
@@ -75,9 +81,10 @@ final class Workspace {
 
     init() { selection = files.first?.id }
 
-    func newFile() {
+    func newFile(template: SourceTemplate? = nil) {
         let file = SourceFile(name: "untitled-\(nextFileNumber).cpp")
         nextFileNumber += 1
+        if let template { file.text = template.code }
         files.append(file)
         selection = file.id
     }

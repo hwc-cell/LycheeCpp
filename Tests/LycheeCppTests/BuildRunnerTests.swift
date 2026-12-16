@@ -210,6 +210,21 @@ struct BuildRunnerTests {
         #expect(runner.inputLine.isEmpty)
     }
 
+    @Test func runsBundledTemplates() async {
+        let runner = BuildRunner()
+        for (template, input, expected) in [
+            (SourceTemplate.basic, "", "Hello, world!"),
+            (.contest, "2\n2 5\n4 7\n", "7\n11"),
+            (.sort, "9 1 -5 3\n", "-5 1 3 9")
+        ] {
+            runner.start(source: template.code, url: nil, name: "example.cpp", standard: "c++17",
+                         configuration: RunConfiguration(standardInput: input), run: true)
+            await waitForEnd(runner)
+            #expect(runner.phase == .success)
+            #expect(runner.output.contains(expected))
+        }
+    }
+
     private func startInteractive(_ runner: BuildRunner, source: String) async throws {
         runner.start(source: source, url: nil, name: "main.cpp", standard: "c++20",
                      configuration: RunConfiguration(), run: true)

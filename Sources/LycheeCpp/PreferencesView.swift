@@ -5,21 +5,19 @@ struct PreferencesView: View {
 
     var body: some View {
         TabView {
+            AppearanceSettings(workspace: workspace).tabItem { Label("外观", systemImage: "paintpalette") }
             editor.tabItem { Label("编辑器", systemImage: "curlybraces") }
             compiler.tabItem { Label("编译", systemImage: "hammer") }
             terminal.tabItem { Label("终端", systemImage: "terminal") }
         }
-        .frame(width: 500, height: 322)
+        .frame(width: 522, height: 430)
         .padding(14)
     }
 
     private var editor: some View {
         @Bindable var settings = workspace.preferences
         return Form {
-            Section("外观") {
-                Picker("主题", selection: $workspace.theme) {
-                    ForEach(AppTheme.allCases) { Text($0.title).tag($0) }
-                }
+            Section("显示") {
                 Stepper("字体大小 \(settings.fontSize) 磅", value: $settings.fontSize, in: 9...30)
                 Toggle("显示行号", isOn: $settings.lineNumbers)
             }
@@ -72,5 +70,88 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private struct AppearanceSettings: View {
+    @Bindable var workspace: Workspace
+    @Environment(\.colorScheme) private var system
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("编辑器主题").font(.headline)
+                Spacer()
+                Toggle("跟随系统", isOn: Binding(
+                    get: { workspace.theme == .system },
+                    set: { workspace.theme = $0 ? .system : (system == .dark ? .dark : .light) }
+                )).toggleStyle(.switch).controlSize(.small)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                ForEach(AppTheme.allCases.filter { $0 != .system }) { theme in
+                    themeButton(theme)
+                }
+            }
+            Divider()
+            Text("Dock 图标").font(.headline)
+            HStack(spacing: 8) {
+                ForEach(DockIcon.allCases) { icon in
+                    let selected = workspace.dockIcon == icon
+                    Button {
+                        workspace.dockIcon = icon
+                    } label: {
+                        VStack(spacing: 4) {
+                            if let image = icon.image {
+                                Image(nsImage: image).resizable().scaledToFit().frame(width: 60, height: 60)
+                            }
+                            optionName(icon.title, selected: selected)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(maxHeight: .infinity, alignment: .center)
+    }
+
+    private func themeButton(_ theme: AppTheme) -> some View {
+        let colors = EditorPalette(theme: theme, system: system)
+        let selected = theme == workspace.theme
+        return Button {
+            workspace.theme = theme
+        } label: {
+            VStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("int ").foregroundColor(Color(nsColor: colors.keyword)) + Text("main() {")
+                    Text("  return ").foregroundColor(Color(nsColor: colors.keyword))
+                        + Text("0").foregroundColor(Color(nsColor: colors.number)) + Text(";")
+                    Text("}")
+                }
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(colors.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8).padding(.horizontal, 12)
+                .background(colors.editor, in: .rect(cornerRadius: 7))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: selected ? 2 : 1)
+                }
+                .accessibilityHidden(true)
+                optionName(theme.title, selected: selected)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func optionName(_ name: String, selected: Bool) -> some View {
+        HStack(spacing: 4) {
+            if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+            Text(name)
+        }.font(.system(size: 12, weight: selected ? .semibold : .regular))
     }
 }

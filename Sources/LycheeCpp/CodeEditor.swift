@@ -314,7 +314,13 @@ final class CodeTextView: NSTextView {
         super.insertText(word, replacementRange: suggestion.replacementRange)
     }
 
+    override func insertBacktab(_ sender: Any?) { apply(.outdent) }
+
     override func insertTab(_ sender: Any?) {
+        if selectedRange().length > 0 {
+            apply(.indent)
+            return
+        }
         insertText(String(repeating: " ", count: indentWidth), replacementRange: selectedRange())
     }
 

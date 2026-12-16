@@ -21,6 +21,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.appearance = workspace.theme.appearance
+        workspace.dockIcon.apply()
         installMenu()
         let mainWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1080, height: 690),
@@ -107,6 +108,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         add("退出 LycheeCpp", action: #selector(NSApplication.terminate(_:)), key: "q", to: app, target: NSApp)
         let file = addMenu("文件", to: main)
         add("新建文件", action: #selector(newFile), key: "n", to: file, target: self)
+        let templates = addMenu("从模板新建", to: file)
+        for template in SourceTemplate.allCases {
+            add(template.rawValue, action: #selector(newFromTemplate(_:)), to: templates, target: self)
+                .representedObject = template.rawValue
+        }
         add("打开…", action: #selector(openFile), key: "o", to: file, target: self)
         file.addItem(.separator())
         add("保存", action: #selector(saveFile), key: "s", to: file, target: self)
@@ -122,6 +128,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         add("复制", action: #selector(NSText.copy(_:)), key: "c", to: edit)
         add("粘贴", action: #selector(NSText.paste(_:)), key: "v", to: edit)
         add("全选", action: #selector(NSText.selectAll(_:)), key: "a", to: edit)
+        edit.addItem(.separator())
+        add("切换行注释", action: #selector(CodeTextView.toggleComment(_:)), key: "/", to: edit)
+        add("向下复制行", action: #selector(CodeTextView.duplicateLines(_:)), key: "d", to: edit)
+        add("增加缩进", action: #selector(CodeTextView.shiftRight(_:)), key: "]", to: edit)
+        add("减少缩进", action: #selector(CodeTextView.shiftLeft(_:)), key: "[", to: edit)
+        add("上移行", action: #selector(CodeTextView.moveLinesUp(_:)), key: "\u{f700}", to: edit)
+            .keyEquivalentModifierMask = [.option, .command]
+        add("下移行", action: #selector(CodeTextView.moveLinesDown(_:)), key: "\u{f701}", to: edit)
+            .keyEquivalentModifierMask = [.option, .command]
         edit.addItem(.separator())
         let find = add("查找…", action: #selector(NSTextView.performFindPanelAction(_:)), key: "f", to: edit)
         find.tag = Int(NSFindPanelAction.showFindPanel.rawValue)
@@ -199,7 +214,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func showPreferences() {
         if settingsWindow == nil {
             let preferences = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 528, height: 350),
+                contentRect: NSRect(x: 0, y: 0, width: 550, height: 458),
                 styleMask: [.titled, .closable], backing: .buffered, defer: false
             )
             preferences.title = "LycheeCpp 设置"
@@ -214,6 +229,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     @objc private func toggleTerminal() { workspace.toggleTerminal() }
     @objc private func goToLine() { workspace.showsGoToLine = true }
+    @objc private func newFromTemplate(_ item: NSMenuItem) {
+        guard let name = item.representedObject as? String, let template = SourceTemplate(rawValue: name) else { return }
+        workspace.newFile(template: template)
+    }
+
     @objc private func newFile() { workspace.newFile() }
     @objc private func openFile() { workspace.openFiles() }
     @objc private func saveFile() { workspace.saveActive() }

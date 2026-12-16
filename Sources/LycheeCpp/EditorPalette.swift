@@ -37,31 +37,32 @@ struct EditorPalette: Equatable {
         isDark = theme == .dark || (theme == .system && system == .dark)
     }
 
-    var shell: Color { color(0xF1F2F7, 0x191B26) }
-    var sidebar: Color { color(0xF6F6FA, 0x1D202C) }
-    var panel: Color { color(0xFAFAFD, 0x1B1E29) }
+    var shell: Color { color(0xF7F8F9, 0x23262B) }
+    var sidebar: Color { color(0xF2F4F5, 0x202328) }
+    var panel: Color { color(0xFBFCFC, 0x1E2126) }
     var editor: Color { Color(nsColor: editorBackground) }
-    var border: Color { color(0xDCDFE9, 0x303444) }
+    var border: Color { color(0xDFE2E5, 0x34383E) }
     var ink: Color { Color(nsColor: editorText) }
     var muted: Color { Color(nsColor: secondaryText) }
     var accent: Color { Color(nsColor: accentText) }
-    var selected: Color { color(0xECE6FC, 0x322A4A) }
-    var hover: Color { color(0xE6E7F0, 0x2B2E3D) }
+    var selected: Color { color(0xDDEBE9, 0x263F40) }
+    var hover: Color { color(0xE5E9EB, 0x32373C) }
     var success: Color { color(0x087153, 0x85DABE) }
     var warning: Color { color(0x885200, 0xF5BF7A) }
     var error: Color { color(0xB43054, 0xFF9CB1) }
 
-    var editorBackground: NSColor { rgb(0xFFFFFF, 0x151722) }
-    var editorText: NSColor { rgb(0x23253A, 0xEBEDF8) }
-    var secondaryText: NSColor { rgb(0x5F657B, 0xA5ABC2) }
-    var accentText: NSColor { rgb(0x5437B9, 0xC7B2FF) }
-    var textSelection: NSColor { rgb(0xDBD0FA, 0x443864) }
-    var comment: NSColor { rgb(0x677287, 0x9DA7C0) }
-    var string: NSColor { rgb(0x0D7456, 0x9CE0B8) }
-    var directive: NSColor { rgb(0xAC3764, 0xFFABC3) }
-    var keyword: NSColor { rgb(0x6339BA, 0xC7B2FF) }
-    var number: NSColor { rgb(0x97521A, 0xF8C686) }
-    var symbol: NSColor { rgb(0x275AAB, 0x9FCAFF) }
+    var editorBackground: NSColor { rgb(0xFFFFFF, 0x191C20) }
+    var currentLine: NSColor { rgb(0xF2F8F7, 0x202E30) }
+    var editorText: NSColor { rgb(0x202731, 0xE0E5EB) }
+    var secondaryText: NSColor { rgb(0x616A72, 0xA3AAB4) }
+    var accentText: NSColor { rgb(0x086961, 0x79D4C0) }
+    var textSelection: NSColor { rgb(0xCBE9E3, 0x254C4A) }
+    var comment: NSColor { rgb(0x697580, 0x939FA8) }
+    var string: NSColor { rgb(0x9D442B, 0xF0AC89) }
+    var directive: NSColor { rgb(0x7141A4, 0xCFA2EE) }
+    var keyword: NSColor { rgb(0xAD295A, 0xF48BAA) }
+    var number: NSColor { rgb(0x81541A, 0xEDCA84) }
+    var symbol: NSColor { rgb(0x215B9B, 0x91C5F2) }
 
     func color(for severity: BuildDiagnostic.Severity) -> Color {
         switch severity {

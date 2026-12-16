@@ -51,8 +51,8 @@ final class Workspace {
     var line = 1
     var column = 1
     let preferences = Preferences()
-    var showsConsole = true
-    var showsSidebar = true
+    var showsConsole = false
+    var showsSidebar = false
     var bottomPanel = BottomPanel.output
     var standard = UserDefaults.standard.string(forKey: "compilerStandard") ?? "c++20" {
         didSet { UserDefaults.standard.set(standard, forKey: "compilerStandard") }

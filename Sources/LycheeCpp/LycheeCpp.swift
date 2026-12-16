@@ -13,7 +13,7 @@ enum LycheeCpp {
 }
 
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
-    private let wordmarkID = NSToolbarItem.Identifier("LycheeCpp.Wordmark")
+    private let filesID = NSToolbarItem.Identifier("LycheeCpp.Files")
     private let controlsID = NSToolbarItem.Identifier("LycheeCpp.Controls")
     private let workspace = Workspace()
     private var window: NSWindow?
@@ -28,7 +28,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             backing: .buffered, defer: false
         )
         mainWindow.title = "LycheeCpp"
-        mainWindow.titleVisibility = .hidden
         let toolbar = NSToolbar(identifier: "LycheeCpp.Toolbar")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
@@ -37,7 +36,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         mainWindow.titlebarSeparatorStyle = .none
         mainWindow.isReleasedWhenClosed = false
         mainWindow.contentMinSize = NSSize(width: 690, height: 455)
-        mainWindow.contentView = NSHostingView(rootView: WorkspaceView(workspace: workspace))
+        mainWindow.contentView = NSHostingView(rootView: WorkspaceView(
+            workspace: workspace,
+            openSettings: { [weak self] in self?.showPreferences() },
+            updateTitle: { [weak mainWindow] title in mainWindow?.title = title }
+        ))
         mainWindow.setFrameAutosaveName("LycheeCpp.Main")
         if !mainWindow.setFrameUsingName("LycheeCpp.Main") { mainWindow.center() }
         mainWindow.delegate = self
@@ -51,21 +54,20 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [wordmarkID, .flexibleSpace, controlsID]
+        [filesID, .flexibleSpace, controlsID]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         let item = NSToolbarItem(itemIdentifier: id)
         switch id {
-        case wordmarkID:
-            item.label = "LycheeCpp"
-            item.view = NSHostingView(rootView: AppWordmark())
+        case filesID:
+            item.isNavigational = true
+            item.label = "文件"
+            item.view = NSHostingView(rootView: FileControls(workspace: workspace))
         case controlsID:
             item.label = "显示与编译"
-            item.view = NSHostingView(rootView: WorkspaceToolbar(workspace: workspace) { [weak self] in
-                self?.showPreferences()
-            })
+            item.view = NSHostingView(rootView: WorkspaceToolbar(workspace: workspace))
         default:
             return nil
         }

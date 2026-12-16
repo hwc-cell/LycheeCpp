@@ -6,39 +6,6 @@ struct WorkspacePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                tab(.output, title: "输出", icon: "text.alignleft")
-                tab(.problems, title: "问题", icon: "exclamationmark.circle",
-                    count: workspace.runner.diagnostics.count { $0.severity != .note })
-                tab(.terminal, title: "终端", icon: "terminal")
-                Spacer()
-                if workspace.bottomPanel == .terminal {
-                    Text(workspace.terminal.state.title)
-                        .font(.system(size: 11)).foregroundStyle(palette.muted)
-                        .lineLimit(1).truncationMode(.tail)
-                    if workspace.terminal.state == .running {
-                        ChromeIconButton("结束终端会话", icon: "stop.circle", palette: palette, size: 13) {
-                            workspace.terminal.stop()
-                        }
-                    } else {
-                        ChromeIconButton("启动终端会话", icon: "arrow.clockwise", palette: palette, size: 12) {
-                            workspace.startTerminal()
-                        }
-                    }
-                }
-                if workspace.bottomPanel == .output {
-                    ChromeIconButton("清空输出", icon: "trash", palette: palette, size: 12) {
-                        workspace.runner.clear()
-                    }
-                    .disabled(workspace.runner.output.isEmpty)
-                }
-                ChromeIconButton("隐藏下方面板", icon: "xmark", palette: palette, size: 10) {
-                    workspace.showsConsole = false
-                }
-            }
-            .padding(.horizontal, 9).padding(.vertical, 6)
-
-            Rectangle().fill(palette.border).frame(height: 1)
             switch workspace.bottomPanel {
             case .output:
                 output
@@ -48,7 +15,7 @@ struct WorkspacePanel: View {
             case .problems: problems
             case .terminal:
                 TerminalPane(session: workspace.terminal, palette: palette, fontSize: workspace.preferences.terminalFontSize)
-                    .padding(.leading, 8)
+                    .padding(.leading, 12).padding(.top, 6)
                     .background(palette.editor)
                     .onAppear {
                         DispatchQueue.main.async {
@@ -59,35 +26,8 @@ struct WorkspacePanel: View {
                     }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.panel)
-    }
-
-    private func tab(_ mode: Workspace.BottomPanel, title: String, icon: String, count: Int = 0) -> some View {
-        let selected = workspace.bottomPanel == mode
-        return Button {
-            workspace.bottomPanel = mode
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon).accessibilityHidden(true)
-                Text(title)
-                if count > 0 {
-                    Text(count.formatted())
-                        .font(.system(size: 10, weight: .semibold)).monospacedDigit()
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(palette.selected, in: Capsule())
-                        .foregroundStyle(palette.accent)
-                }
-            }
-            .font(.system(size: 11, weight: selected ? .semibold : .medium))
-            .foregroundStyle(selected ? palette.ink : palette.muted)
-            .fixedSize()
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(selected ? palette.hover : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(count > 0 ? "\(title)，\(count) 项" : title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var output: some View {
@@ -95,19 +35,20 @@ struct WorkspacePanel: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if workspace.runner.output.isEmpty {
-                        Text("运行当前文件后，程序输出会显示在这里。")
+                        Text("按 ⌘R 运行当前文件")
                             .font(.system(size: 12))
                             .foregroundStyle(palette.muted)
                     } else {
                         Text(verbatim: workspace.runner.output)
                             .foregroundStyle(palette.ink)
                             .font(.system(size: 12, design: .monospaced))
+                            .lineSpacing(2)
                             .textSelection(.enabled)
                     }
                     Color.clear.frame(height: 1).id("console-end")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 13).padding(.vertical, 10)
+                .padding(.horizontal, 18).padding(.vertical, 12)
             }
             .onChange(of: workspace.runner.output) { proxy.scrollTo("console-end", anchor: .bottom) }
         }
@@ -175,7 +116,6 @@ struct WorkspacePanel: View {
         }
         .font(.system(size: 12))
         .padding(.horizontal, 7).padding(.vertical, 6)
-        .background(palette.editor, in: RoundedRectangle(cornerRadius: 5))
         .contentShape(Rectangle())
     }
 

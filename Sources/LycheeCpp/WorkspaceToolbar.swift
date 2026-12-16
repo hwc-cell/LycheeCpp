@@ -1,54 +1,34 @@
 import SwiftUI
 
-struct AppWordmark: View {
+struct FileControls: View {
+    let workspace: Workspace
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        HStack(spacing: 7) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable().scaledToFit().frame(width: 25, height: 25)
-                .accessibilityHidden(true)
-            Text("LycheeCpp")
-                .font(.system(size: 14, weight: .semibold))
+        let palette = EditorPalette(theme: workspace.theme, system: colorScheme)
+        HStack(spacing: 6) {
+            ChromeIconButton(workspace.showsSidebar ? "隐藏文件栏" : "显示文件栏",
+                             icon: "sidebar.left", palette: palette, size: 15) {
+                workspace.showsSidebar.toggle()
+            }
+            ChromeIconButton("打开文件 ⌘O", icon: "folder", palette: palette, size: 15) {
+                workspace.openFiles()
+            }
+            ChromeIconButton("新建文件 ⌘N", icon: "square.and.pencil", palette: palette, size: 15) {
+                workspace.newFile()
+            }
         }
+        .padding(.horizontal, 6)
         .fixedSize()
-        .padding(.horizontal, 8)
     }
 }
 
 struct WorkspaceToolbar: View {
     @Bindable var workspace: Workspace
-    let openSettings: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
     @State private var configurationOpen = false
 
-    private var palette: EditorPalette { EditorPalette(theme: workspace.theme, system: colorScheme) }
-
     var body: some View {
-        HStack(spacing: 8) {
-            ChromeIconButton(workspace.showsSidebar ? "隐藏文件栏" : "显示文件栏",
-                             icon: "sidebar.left", palette: palette) { workspace.showsSidebar.toggle() }
-            ChromeIconButton(workspace.showsConsole ? "隐藏下方面板" : "显示下方面板",
-                             icon: "rectangle.bottomthird.inset.filled", palette: palette) {
-                workspace.showsConsole.toggle()
-            }
-            ChromeIconButton("设置", icon: "gearshape", palette: palette, action: openSettings)
-            Menu {
-                Picker("主题", selection: $workspace.theme) {
-                    ForEach(AppTheme.allCases) { theme in
-                        Label(theme.title, systemImage: theme.icon).tag(theme)
-                    }
-                }
-            } label: {
-                Image(systemName: workspace.theme.icon)
-                    .font(.system(size: 13, weight: .medium))
-                    .accessibilityHidden(true)
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .accessibilityLabel("主题")
-            .help("主题")
-
-            Rectangle().fill(palette.border).frame(width: 1, height: 18).padding(.horizontal, 3)
-
+        HStack(spacing: 9) {
             Button {
                 configurationOpen.toggle()
             } label: {
@@ -86,7 +66,7 @@ struct WorkspaceToolbar: View {
             }
             .modifier(RunButtonAppearance())
             .buttonBorderShape(.capsule)
-            .tint(workspace.runner.isBusy ? .red : .indigo)
+            .tint(workspace.runner.isBusy ? .red : Color(red: 0.04, green: 0.46, blue: 0.40))
             .disabled(workspace.activeFile?.isRunnable != true && !workspace.runner.isBusy)
             .help(workspace.runner.isBusy ? "停止 ⌘." : "编译并运行 ⌘R")
         }

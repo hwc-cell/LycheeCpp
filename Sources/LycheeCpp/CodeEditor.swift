@@ -51,14 +51,14 @@ struct CodeEditor: NSViewRepresentable {
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
         editor.textContainer?.widthTracksTextView = true
-        editor.textContainerInset = NSSize(width: 15, height: 18)
+        editor.textContainerInset = NSSize(width: 12, height: 19)
         editor.drawsBackground = true
         scroll.documentView = editor
         applyPalette(to: editor, scroll: scroll)
 
         let gutter = LineNumberRuler(scrollView: scroll, orientation: .verticalRuler)
         gutter.clientView = editor
-        gutter.ruleThickness = 49
+        gutter.ruleThickness = 53
         scroll.verticalRulerView = gutter
         scroll.hasVerticalRuler = true
         scroll.rulersVisible = lineNumbers
@@ -138,6 +138,7 @@ struct CodeEditor: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let editor = notification.object as? CodeTextView else { return }
             editor.dismissCompletion()
+            editor.needsDisplay = true
             reportPosition(editor)
         }
 
@@ -207,6 +208,25 @@ final class CodeTextView: NSTextView {
     private var pendingCompletion: Task<Void, Never>?
     private var suggestion: CppCompletion?
     private var selectedSuggestion = 0
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        let selection = selectedRange()
+        guard selection.length == 0, let layout = layoutManager, let container = textContainer,
+              let length = textStorage?.length, selection.location <= length else { return }
+        let fragment: NSRect
+        if selection.location == length && layout.extraLineFragmentTextContainer === container {
+            fragment = layout.extraLineFragmentRect
+        } else {
+            guard length > 0 else { return }
+            let glyph = layout.glyphIndexForCharacter(at: min(selection.location, length - 1))
+            fragment = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        }
+        let stripe = NSRect(x: 0, y: fragment.minY + textContainerOrigin.y,
+                            width: bounds.width, height: fragment.height)
+        palette.currentLine.setFill()
+        rect.intersection(stripe).fill()
+    }
 
     override func keyDown(with event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.option, .command, .control, .shift])
@@ -338,6 +358,10 @@ private final class LineNumberRuler: NSRulerView {
             ]
             let size = label.size(withAttributes: attributes)
             let point = convert(NSPoint(x: 0, y: fragment.minY + origin.y), from: editor)
+            if character == selectedLine {
+                editor.palette.accentText.setFill()
+                NSRect(x: ruleThickness - 2, y: point.y + 2, width: 2, height: max(0, fragment.height - 4)).fill()
+            }
             label.draw(at: NSPoint(x: ruleThickness - size.width - 11,
                                    y: point.y + (fragment.height - size.height) / 2 - 1),
                        withAttributes: attributes)

@@ -2,8 +2,11 @@ import SwiftUI
 
 struct WorkspaceView: View {
     @Bindable var workspace: Workspace
+    let openSettings: () -> Void
+    let updateTitle: (String) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    @State private var panelHeight: CGFloat = 172
+    @State private var panelHeight: CGFloat = 158
     @GestureState private var resizeOffset: CGFloat = 0
     @State private var pendingJump: EditorPosition?
 
@@ -11,10 +14,11 @@ struct WorkspaceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(palette.border).frame(height: 1)
+            Divider()
             HStack(spacing: 0) {
                 if workspace.showsSidebar {
-                    fileList.frame(width: 196)
+                    fileList.frame(width: 194)
+                    Divider()
                 }
                 GeometryReader { layout in
                     let minimum: CGFloat = workspace.runner.showsInput && workspace.bottomPanel == .output ? 146 : 100
@@ -22,18 +26,15 @@ struct WorkspaceView: View {
                     let baseHeight = min(maximum, max(minimum, panelHeight))
                     let height = min(maximum, max(minimum, baseHeight - resizeOffset))
                     VStack(spacing: 0) {
-                        editorCard
+                        if workspace.files.count > 1 && !workspace.showsSidebar { tabs }
+                        editorArea
                         if workspace.showsConsole {
                             resizeHandle(height: baseHeight, minimum: minimum, maximum: maximum)
                             WorkspacePanel(workspace: workspace, palette: palette)
                                 .frame(height: height)
-                                .clipShape(.rect(cornerRadius: 9))
-                                .overlay { cardBorder }
                         }
                     }
-                    .padding(.vertical, 9)
-                    .padding(.leading, workspace.showsSidebar ? 2 : 9)
-                    .padding(.trailing, 9)
+                    .background(palette.editor)
                 }
             }
             statusBar
@@ -41,6 +42,9 @@ struct WorkspaceView: View {
         .frame(minWidth: 690, minHeight: 435)
         .foregroundStyle(palette.ink)
         .background(palette.shell)
+        .onChange(of: workspace.activeFile?.name, initial: true) { _, name in
+            updateTitle(name ?? "LycheeCpp")
+        }
         .onChange(of: workspace.runner.phase) { _, phase in
             if phase == .failed, workspace.runner.diagnostics.contains(where: { $0.severity == .error }) {
                 workspace.bottomPanel = .problems
@@ -54,108 +58,84 @@ struct WorkspaceView: View {
         }
     }
 
-    private var cardBorder: some View {
-        RoundedRectangle(cornerRadius: 9).strokeBorder(palette.border).allowsHitTesting(false)
-    }
-
     private var fileList: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                Text("文件")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(palette.muted)
-                Spacer(minLength: 0)
-                ChromeIconButton("新建文件", icon: "plus", palette: palette) { workspace.newFile() }
-                ChromeIconButton("打开文件", icon: "folder", palette: palette) { workspace.openFiles() }
-            }
-            .padding(.leading, 9).padding(.trailing, 3)
-
-            ScrollView {
-                LazyVStack(spacing: 3) {
-                    ForEach(workspace.files) { file in
-                        let selected = workspace.selection == file.id
-                        Button { workspace.selection = file.id } label: {
-                            HStack(spacing: 8) {
-                                fileIcon(file)
-                                Text(file.name).font(.system(size: 12, weight: selected ? .semibold : .regular))
-                                    .lineLimit(1)
-                                Spacer(minLength: 4)
-                                if file.isEdited { editedDot }
-                            }
-                            .foregroundStyle(selected ? palette.accent : palette.ink)
-                            .padding(.horizontal, 10).padding(.vertical, 7).frame(minHeight: 32)
-                            .background(selected ? palette.selected : .clear, in: RoundedRectangle(cornerRadius: 7))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(file.url?.path ?? file.name)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+        VStack(alignment: .leading, spacing: 7) {
+            Text("已打开的文件")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(palette.muted)
+                .padding(.horizontal, 10).padding(.top, 13)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(workspace.files) { file in fileButton(file, inSidebar: true) }
                     }
+                    .padding(.bottom, 8)
+                }
+                .onChange(of: workspace.selection, initial: true) { _, id in
+                    if let id { proxy.scrollTo(id) }
                 }
             }
         }
-        .padding(8)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(palette.sidebar, in: RoundedRectangle(cornerRadius: 9))
-        .padding(.vertical, 9)
-        .padding(.horizontal, 9)
-    }
-
-    private var editorCard: some View {
-        VStack(spacing: 0) {
-            tabs
-            Rectangle().fill(palette.border).frame(height: 1)
-            editorArea
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipShape(.rect(cornerRadius: 9))
-        .overlay { cardBorder }
+        .padding(.horizontal, 8)
+        .background(palette.sidebar)
     }
 
     private var tabs: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 4) {
-                    ForEach(workspace.files) { file in
-                        let selected = workspace.selection == file.id
-                        HStack(spacing: 1) {
-                            Button { workspace.selection = file.id } label: {
-                                HStack(spacing: 6) {
-                                    fileIcon(file)
-                                    Text(file.name).lineLimit(1)
-                                }
-                                .foregroundStyle(selected ? palette.ink : palette.muted)
-                                .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                                .padding(.leading, 11).padding(.trailing, 5)
-                                .padding(.vertical, 6).frame(minHeight: 29)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(selected ? .isSelected : [])
-
-                            ChromeIconButton(file.isEdited ? "关闭 \(file.name)（有未保存修改）" : "关闭 \(file.name)",
-                                             icon: file.isEdited ? "circle.fill" : "xmark",
-                                             palette: palette, size: file.isEdited ? 6 : 8) { workspace.close(file) }
-                                .padding(.trailing, 5)
-                        }
-                        .background(selected ? palette.editor : .clear, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 6).strokeBorder(palette.border).allowsHitTesting(false)
-                            }
-                        }
-                        .id(file.id)
-                    }
+                HStack(spacing: 0) {
+                    ForEach(workspace.files) { file in fileButton(file, inSidebar: false) }
                 }
-                .padding(.horizontal, 7)
             }
             .scrollIndicators(.hidden)
-            .onChange(of: workspace.selection) { _, id in
+            .onChange(of: workspace.selection, initial: true) { _, id in
                 if let id { proxy.scrollTo(id) }
             }
         }
-        .frame(height: 42)
-        .background(palette.panel)
+        .frame(height: 35)
+        .background(palette.shell)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    private func fileButton(_ file: SourceFile, inSidebar: Bool) -> some View {
+        let selected = workspace.selection == file.id
+        return HStack(spacing: 2) {
+            Button { workspace.selection = file.id } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: file.isRunnable ? "doc.text" : "doc")
+                        .foregroundStyle(selected ? palette.accent : palette.muted)
+                        .accessibilityHidden(true)
+                    Text(file.name)
+                        .lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(selected ? palette.ink : palette.muted)
+                }
+                .font(.system(size: 12, weight: selected ? .medium : .regular))
+                .padding(.leading, inSidebar ? 10 : 15)
+                .padding(.trailing, 5)
+                .frame(maxWidth: inSidebar ? .infinity : 205, minHeight: inSidebar ? 32 : 35, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(file.url?.path ?? file.name)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+
+            ChromeIconButton(file.isEdited ? "关闭 \(file.name)（有未保存修改）" : "关闭 \(file.name)",
+                             icon: file.isEdited ? "circle.fill" : "xmark",
+                             palette: palette, size: file.isEdited ? 6 : 9) { workspace.close(file) }
+                .padding(.trailing, 5)
+        }
+        .background {
+            if inSidebar {
+                RoundedRectangle(cornerRadius: 6).fill(selected ? palette.selected : .clear)
+            } else {
+                (selected ? palette.editor : palette.shell)
+                    .overlay(alignment: .trailing) { Divider() }
+                    .overlay(alignment: .top) {
+                        if selected { Rectangle().fill(palette.accent).frame(height: 2) }
+                    }
+            }
+        }
+        .id(file.id)
     }
 
     private var editorArea: some View {
@@ -194,37 +174,113 @@ struct WorkspaceView: View {
     }
 
     private var statusBar: some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
+            panelButton(.output, "输出", "text.alignleft")
+            panelButton(.problems, "问题", "exclamationmark.circle")
+            panelButton(.terminal, "终端", "terminal")
+            panelActions
+            Spacer(minLength: 0)
             if workspace.runner.isBusy {
                 ProgressView().controlSize(.mini).accessibilityHidden(true)
-            } else {
-                Circle().fill(statusColor).frame(width: 6, height: 6).accessibilityHidden(true)
             }
-            Text(workspace.runner.phase.title)
+            if workspace.runner.phase != .ready {
+                Text(workspace.runner.phase.title)
+                    .foregroundStyle(statusColor)
+            }
             if workspace.activeFile?.isEdited == true {
-                Text("未保存").foregroundStyle(palette.accent).padding(.leading, 4)
+                Text("未保存").foregroundStyle(palette.muted)
             }
-            Spacer()
             if workspace.activeFile != nil {
-                Button {
-                    workspace.showsGoToLine = true
-                } label: {
-                    Text("第 \(workspace.line) 行，第 \(workspace.column) 列")
-                        .monospacedDigit()
-                        .padding(.horizontal, 4)
-                        .frame(height: 23)
-                        .contentShape(Rectangle())
+                Button { workspace.showsGoToLine = true } label: {
+                    Text("行 \(workspace.line)　列 \(workspace.column)")
+                        .monospacedDigit().padding(.horizontal, 4)
+                        .frame(height: 26).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("转到行，第 \(workspace.line) 行，第 \(workspace.column) 列")
                 .help("转到行 ⌘L")
-                Text("UTF-8").monospaced().padding(.leading, 8)
+                Text("UTF-8").monospaced()
+            }
+            Divider().frame(height: 14).padding(.horizontal, 3)
+            Menu {
+                Picker("主题", selection: $workspace.theme) {
+                    ForEach(AppTheme.allCases) { theme in
+                        Label(theme.title, systemImage: theme.icon).tag(theme)
+                    }
+                }
+            } label: {
+                Image(systemName: workspace.theme.icon).font(.system(size: 13))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .accessibilityLabel("主题")
+            .help("主题")
+            ChromeIconButton("设置 ⌘,", icon: "gearshape", palette: palette, action: openSettings)
+        }
+        .lineLimit(1)
+        .foregroundStyle(palette.muted)
+        .font(.system(size: 11, weight: .regular))
+        .padding(.horizontal, 12).frame(height: 34)
+        .background {
+            palette.shell.overlay(alignment: .top) { Divider() }
+        }
+    }
+
+    private func panelButton(_ mode: Workspace.BottomPanel, _ title: String, _ icon: String) -> some View {
+        let active = workspace.showsConsole && workspace.bottomPanel == mode
+        return Button {
+            workspace.bottomPanel = mode
+            workspace.showsConsole = !active
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon).accessibilityHidden(true)
+                Text(title)
+                if mode == .problems {
+                    let count = workspace.runner.diagnostics.count { $0.severity != .note }
+                    if count > 0 { Text(count.formatted()).monospacedDigit().foregroundStyle(palette.error) }
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(active ? palette.accent : palette.muted)
+            .fixedSize()
+            .padding(.horizontal, 6).frame(height: 34)
+            .contentShape(Rectangle())
+            .overlay(alignment: .top) {
+                Rectangle().fill(palette.accent).frame(height: 2)
+                    .opacity(active ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: active)
             }
         }
-        .foregroundStyle(palette.muted)
-        .font(.system(size: 11, weight: .medium))
-        .padding(.horizontal, 14).frame(height: 26)
-        .overlay(alignment: .top) { Rectangle().fill(palette.border).frame(height: 1) }
+        .buttonStyle(.plain)
+        .help(active ? "收起\(title)" : "显示\(title)")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    @ViewBuilder private var panelActions: some View {
+        if workspace.showsConsole {
+            switch workspace.bottomPanel {
+            case .terminal:
+                if workspace.terminal.state == .running {
+                    ChromeIconButton("结束终端会话", icon: "stop.circle", palette: palette) {
+                        workspace.terminal.stop()
+                    }
+                } else {
+                    ChromeIconButton("启动终端会话", icon: "arrow.clockwise", palette: palette) {
+                        workspace.startTerminal()
+                    }
+                }
+                ViewThatFits {
+                    Text(workspace.terminal.state.title).fixedSize()
+                    Color.clear.frame(width: 0)
+                }
+            case .output:
+                ChromeIconButton("清空输出", icon: "trash", palette: palette, size: 12) {
+                    workspace.runner.clear()
+                }
+                .disabled(workspace.runner.output.isEmpty)
+            case .problems: EmptyView()
+            }
+        }
     }
 
     private var statusColor: Color {
@@ -236,30 +292,17 @@ struct WorkspaceView: View {
     }
 
     private func resizeHandle(height: CGFloat, minimum: CGFloat, maximum: CGFloat) -> some View {
-        Capsule().fill(palette.border)
-            .frame(width: 25, height: 2)
-            .frame(maxWidth: .infinity)
-            .frame(height: 9)
+        Divider()
+            .frame(height: 8)
+            .background(alignment: .bottom) { palette.panel.frame(height: 4) }
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0)
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                 .updating($resizeOffset) { value, offset, _ in offset = value.translation.height }
                 .onEnded { value in panelHeight = min(maximum, max(minimum, height - value.translation.height)) })
             .accessibilityLabel("下方面板高度")
             .accessibilityAdjustableAction { direction in
                 panelHeight = min(maximum, max(minimum, height + (direction == .increment ? 20 : -20)))
             }
-    }
-
-    private func fileIcon(_ file: SourceFile) -> some View {
-        Image(systemName: file.isRunnable ? "chevron.left.forwardslash.chevron.right" : "doc.text")
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(palette.accent)
-            .frame(width: 15)
-            .accessibilityHidden(true)
-    }
-
-    private var editedDot: some View {
-        Circle().fill(palette.accent).frame(width: 5, height: 5).accessibilityLabel("有未保存修改")
     }
 
     private func performPendingJump() {

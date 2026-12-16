@@ -63,7 +63,7 @@ final class Workspace {
             NSApp.appearance = theme.appearance
         }
     }
-    var dockIcon = UserDefaults.standard.string(forKey: "dockIcon").flatMap(DockIcon.init(rawValue:)) ?? .original {
+    var dockIcon = UserDefaults.standard.string(forKey: "dockIcon").flatMap(DockIcon.init(rawValue:)) ?? .rainbow {
         didSet {
             UserDefaults.standard.set(dockIcon.rawValue, forKey: "dockIcon")
             dockIcon.apply()

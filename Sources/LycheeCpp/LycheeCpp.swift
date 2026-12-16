@@ -23,7 +23,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         NSApp.appearance = workspace.theme.appearance
         workspace.dockIcon.apply()
         installMenu()
-        let mainWindow = NSWindow(
+        let mainWindow = WorkspaceWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1080, height: 690),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered, defer: false

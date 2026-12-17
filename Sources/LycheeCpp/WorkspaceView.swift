@@ -6,6 +6,8 @@ struct WorkspaceView: View {
     let updateTitle: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @State private var chatWidth: CGFloat = 366
+    @GestureState private var chatDrag: CGFloat = 0
     @State private var panelHeight: CGFloat = 158
     @GestureState private var resizeOffset: CGFloat = 0
     @State private var pendingJump: EditorPosition?
@@ -15,26 +17,40 @@ struct WorkspaceView: View {
     var body: some View {
         VStack(spacing: 0) {
             Divider()
-            HStack(spacing: 0) {
-                if workspace.showsSidebar {
-                    fileList.frame(width: 194)
-                    Divider()
-                }
-                GeometryReader { layout in
-                    let minimum: CGFloat = workspace.runner.showsInput && workspace.bottomPanel == .output ? 146 : 100
-                    let maximum = max(minimum, layout.size.height - 170)
-                    let baseHeight = min(maximum, max(minimum, panelHeight))
-                    let height = min(maximum, max(minimum, baseHeight - resizeOffset))
-                    VStack(spacing: 0) {
-                        if workspace.files.count > 1 && !workspace.showsSidebar { tabs }
-                        editorArea
-                        if workspace.showsConsole {
-                            resizeHandle(height: baseHeight, minimum: minimum, maximum: maximum)
-                            WorkspacePanel(workspace: workspace, palette: palette)
-                                .frame(height: height)
-                        }
+            GeometryReader { space in
+                let compact = space.size.width < (workspace.showsSidebar ? 950 : 780)
+                let full = workspace.showsChat && (compact || workspace.chatExpanded)
+                let limit = max(320, space.size.width - (workspace.showsSidebar ? 620 : 425))
+                let baseWidth = min(limit, chatWidth)
+                let width = min(limit, max(320, baseWidth - chatDrag))
+                ZStack(alignment: .trailing) {
+                    editingWorkspace
+                        .padding(.trailing, workspace.showsChat && !full ? width + 1 : 0)
+                        .opacity(full ? 0 : 1)
+                        .allowsHitTesting(!full)
+                        .accessibilityHidden(full)
+                    if workspace.showsChat {
+                        ChatPanel(workspace: workspace, chat: workspace.chat, palette: palette, compact: compact)
+                            .frame(width: full ? space.size.width : width)
+                            .frame(maxHeight: .infinity)
+                            .overlay(alignment: .leading) {
+                                if !full {
+                                    Rectangle().fill(palette.border).frame(width: 1)
+                                        .frame(width: 8).contentShape(Rectangle()).offset(x: -4)
+                                        .gesture(DragGesture(coordinateSpace: .global)
+                                            .updating($chatDrag) { value, state, _ in state = value.translation.width }
+                                            .onEnded { value in
+                                                chatWidth = min(limit, max(320, baseWidth - value.translation.width))
+                                            })
+                                }
+                            }
                     }
-                    .background(palette.editor)
+                }
+                .onChange(of: full, initial: true) { _, covered in
+                    workspace.editorCovered = covered
+                }
+                .onChange(of: workspace.showsChat) { _, visible in
+                    if !visible, let editor = workspace.activeFile?.editor { editor.window?.makeFirstResponder(editor) }
                 }
             }
             statusBar
@@ -54,6 +70,31 @@ struct WorkspaceView: View {
             GoToLineSheet { position in
                 pendingJump = position
                 workspace.showsGoToLine = false
+            }
+        }
+    }
+
+    private var editingWorkspace: some View {
+        HStack(spacing: 0) {
+            if workspace.showsSidebar {
+                fileList.frame(width: 194)
+                Divider()
+            }
+            GeometryReader { layout in
+                let minimum: CGFloat = workspace.runner.showsInput && workspace.bottomPanel == .output ? 146 : 100
+                let maximum = max(minimum, layout.size.height - 170)
+                let baseHeight = min(maximum, max(minimum, panelHeight))
+                let height = min(maximum, max(minimum, baseHeight - resizeOffset))
+                VStack(spacing: 0) {
+                    if workspace.files.count > 1 && !workspace.showsSidebar { tabs }
+                    editorArea
+                    if workspace.showsConsole {
+                        resizeHandle(height: baseHeight, minimum: minimum, maximum: maximum)
+                        WorkspacePanel(workspace: workspace, palette: palette)
+                            .frame(height: height)
+                    }
+                }
+                .background(palette.editor)
             }
         }
     }
@@ -229,8 +270,9 @@ struct WorkspaceView: View {
     private func panelButton(_ mode: Workspace.BottomPanel, _ title: String, _ icon: String) -> some View {
         let active = workspace.showsConsole && workspace.bottomPanel == mode
         return Button {
+            if workspace.editorCovered { workspace.showsChat = false }
             workspace.bottomPanel = mode
-            workspace.showsConsole = !active
+            workspace.showsConsole = !active || workspace.editorCovered
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: icon).accessibilityHidden(true)

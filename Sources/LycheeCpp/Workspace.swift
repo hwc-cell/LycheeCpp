@@ -51,6 +51,10 @@ final class Workspace {
     var line = 1
     var column = 1
     let preferences = Preferences()
+    var showsChat = false
+    var chatExpanded = false
+    var editorCovered = false
+    @ObservationIgnored lazy var chat = ChatStore()
     var showsConsole = false
     var showsSidebar = false
     var bottomPanel = BottomPanel.output
@@ -82,6 +86,7 @@ final class Workspace {
     init() { selection = files.first?.id }
 
     func newFile(template: SourceTemplate? = nil) {
+        if editorCovered { showsChat = false }
         let file = SourceFile(name: "untitled-\(nextFileNumber).cpp")
         nextFileNumber += 1
         if let template { file.text = template.code }
@@ -98,6 +103,7 @@ final class Workspace {
     }
 
     func open(_ urls: [URL]) {
+        if editorCovered { showsChat = false }
         for url in urls { openFile(url) }
     }
 
@@ -169,6 +175,7 @@ final class Workspace {
     func build(run: Bool) {
         guard let file = activeFile, file.isRunnable, !runner.isBusy else { return }
         if file.url != nil, file.isEdited, !save(file) { return }
+        if editorCovered { showsChat = false }
         showsConsole = true
         bottomPanel = .output
         lastBuiltFileID = file.id
@@ -179,8 +186,30 @@ final class Workspace {
         )
     }
 
+    func attachSelection() {
+        showsChat = true
+        chat.showHistory = false
+        guard let file = activeFile, let editor = file.editor, editor.selectedRange().length > 0 else {
+            chat.alert = "请先在编辑器中选择一段代码。"
+            return
+        }
+        let snippet = (editor.string as NSString).substring(with: editor.selectedRange())
+        chat.attach(title: file.name + " · 选区", text: snippet)
+    }
+
+    func insertChatCode(_ code: String) {
+        guard let editor = activeFile?.editor, !editor.hasMarkedText() else { return }
+        if editorCovered { showsChat = false }
+        chatExpanded = false
+        editor.window?.makeFirstResponder(editor)
+        editor.breakUndoCoalescing()
+        editor.insertText(code, replacementRange: editor.selectedRange())
+        editor.breakUndoCoalescing()
+    }
+
     func toggleTerminal() {
-        if showsConsole && bottomPanel == .terminal {
+        if editorCovered { showsChat = false }
+        if !editorCovered && showsConsole && bottomPanel == .terminal {
             showsConsole = false
         } else {
             bottomPanel = .terminal

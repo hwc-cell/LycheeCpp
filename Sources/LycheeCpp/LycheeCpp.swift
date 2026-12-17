@@ -14,6 +14,7 @@ enum LycheeCpp {
 
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
     private let filesID = NSToolbarItem.Identifier("LycheeCpp.Files")
+    private let chatID = NSToolbarItem.Identifier("LycheeCpp.Chat")
     private let controlsID = NSToolbarItem.Identifier("LycheeCpp.Controls")
     private let workspace = Workspace()
     private var window: NSWindow?
@@ -55,7 +56,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [filesID, .flexibleSpace, controlsID]
+        [filesID, .flexibleSpace, chatID, controlsID]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
@@ -66,7 +67,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             item.isNavigational = true
             item.label = "文件"
             item.view = NSHostingView(rootView: FileControls(workspace: workspace))
+        case chatID:
+            item.label = "AI 对话"
+            item.toolTip = "AI 对话 ⌘J"
+            item.image = NSImage(systemSymbolName: "bubble.left.and.text.bubble.right", accessibilityDescription: "AI 对话")
+            item.target = self
+            item.action = #selector(toggleChat)
+            item.visibilityPriority = .low
         case controlsID:
+            item.visibilityPriority = .high
             item.label = "显示与编译"
             item.view = NSHostingView(rootView: WorkspaceToolbar(workspace: workspace))
         default:
@@ -86,6 +95,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard workspace.confirmClosingAll() else { return .terminateCancel }
+        workspace.chat.close()
         workspace.terminal.close()
         guard workspace.runner.isBusy else { return .terminateNow }
         workspace.runner.stop()
@@ -160,6 +170,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let fullScreen = add("进入或退出全屏", action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", to: view)
         fullScreen.keyEquivalentModifierMask = [.command, .control]
 
+        let chat = addMenu("AI 对话", to: main)
+        add("显示或隐藏对话", action: #selector(toggleChat), key: "j", to: chat, target: self)
+        add("将选区附到对话", action: #selector(attachCode), key: "J", to: chat, target: self)
+        add("新建对话", action: #selector(newChat), key: "N", to: chat, target: self)
+
         let build = addMenu("运行", to: main)
         add("编译", action: #selector(buildFile), key: "b", to: build, target: self)
         add("编译并运行", action: #selector(runFile), key: "r", to: build, target: self)
@@ -225,6 +240,16 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    @objc private func toggleChat() {
+        window?.makeKeyAndOrderFront(nil)
+        workspace.showsChat.toggle()
+    }
+    @objc private func attachCode() { workspace.attachSelection() }
+    @objc private func newChat() {
+        workspace.showsChat = true
+        workspace.chat.newChat()
     }
 
     @objc private func toggleTerminal() { workspace.toggleTerminal() }

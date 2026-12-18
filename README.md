@@ -15,7 +15,11 @@ LycheeCpp 是面向 macOS 14 及以上版本的原生 C++ 编辑器。界面使�
 
 ## AI 对话
 
-点击工具栏的对话气泡或按 `⌘J` 打开。LycheeCpp 会连接本机的 Ollama 服务，必要时尝试启动已安装的 Ollama。首次使用需要至少一个本地聊天模型。可在输入框下方选择模型，按回车发送或用 Shift + 回车换行。
+点击工具栏的对话气泡或按 `⌘J` 打开。LycheeCpp 默认连接本机的 Ollama 服务，必要时尝试启动已安装的 Ollama。首次使用需要至少一个本地聊天模型。可在输入框下方选择模型，按回车发送或用 Shift + 回车换行。
+
+在「设置 → AI 对话」选择「OpenAI 兼容」，填写 Base URL、API Key 和模型 ID，点击「测试连接」或「保存」。只填域名时自动使用 `/v1/chat/completions`，也可填带版本前缀的地址或完整的 Chat Completions 地址。默认开启流式回复，可关闭以使用普通 JSON 响应。
+
+API Key 按接口地址保存在 macOS 钥匙串。密钥框留空会沿用当前地址已存的密钥。切换服务时会打开新对话。选择自定义接口后，发送的消息、附件和同一接口的有效上下文会传给对应服务。
 
 - 回形针可附上选区、当前文件、运行输出或 UTF-8 文本文件，每条消息支持一份不超过 64 KB 的附件。点击附件名称可预览。
 - 回复可停止、重新生成或复制。代码块可以插入光标位置、替换选区，或在新标签中打开。编辑旧消息会创建一段新对话。
@@ -54,7 +58,7 @@ open dist/LycheeCpp.app
 
 首次构建需要下载 SwiftTerm 依赖。脚本生成包含 Apple Silicon 和 Intel 两种架构的本地签名应用。运行 C++ 程序的 Mac 需要 Apple 命令行工具，可在终端运行 `xcode-select --install`。
 
-日常使用请打开 `/Applications/LycheeCpp.app`。以下命令会更新这个固定入口，并在「应用程序」的 LycheeCpp 子目录中按版本归档。
+日常使用请打开 `/Applications/LycheeCpp.app`。以下命令会更新这个固定入口，并在「应用程序」的 LycheeCpp 子目录中按版本归档。重用版本号时用 `<版本>-build.<构建号>` 区分归档，固定入口按递增的 CFBundleVersion 更新。
 
 ```sh
 ./install-release.sh dist/LycheeCpp.app

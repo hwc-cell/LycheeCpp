@@ -7,7 +7,8 @@ plist="$bundle/Contents/Info.plist"
 identifier="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
 version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
 
-if [[ "$identifier" != local.lycheecpp.editor || ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+if [[ ! "$build" =~ ^[0-9]+$ || "$identifier" != local.lycheecpp.editor || ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf 'Invalid LycheeCpp release: %s\n' "$bundle" >&2
     exit 1
 fi
@@ -19,9 +20,14 @@ trap 'rm -rf "$staging"; if [[ -n "$version_directory" ]]; then rmdir "$version_
 
 ditto "$bundle" "$staging/LycheeCpp.app"
 codesign --verify --strict "$staging/LycheeCpp.app"
-archive="$root/$version/LycheeCpp.app"
-if mkdir "$root/$version" 2>/dev/null; then
-    version_directory="$root/$version"
+destination="$root/$version"
+if [[ -d "$destination" ]]; then
+    existing="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$destination/LycheeCpp.app/Contents/Info.plist")"
+    if [[ "$existing" != "$build" ]]; then destination="$root/$version-build.$build"; fi
+fi
+archive="$destination/LycheeCpp.app"
+if mkdir "$destination" 2>/dev/null; then
+    version_directory="$destination"
     mv "$staging/LycheeCpp.app" "$archive"
     version_directory=""
 elif ! diff -qr "$staging/LycheeCpp.app" "$archive" >/dev/null; then

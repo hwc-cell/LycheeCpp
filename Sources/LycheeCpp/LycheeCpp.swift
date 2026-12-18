@@ -208,10 +208,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         case #selector(setTheme(_:)):
             item.state = (item.representedObject as? String) == workspace.theme.rawValue ? .on : .off
             return true
-        case #selector(goToLine), #selector(saveFile), #selector(saveFileAs), #selector(closeFile):
-            return workspace.activeFile != nil
+        case #selector(closeFile):
+            return settingsWindow?.isKeyWindow == true || workspace.activeFile != nil
+        case #selector(goToLine), #selector(saveFile), #selector(saveFileAs):
+            return workspace.activeFile != nil && settingsWindow?.isKeyWindow != true
         case #selector(runFile), #selector(buildFile):
-            return workspace.activeFile?.isRunnable == true && !workspace.runner.isBusy
+            return workspace.activeFile?.isRunnable == true && !workspace.runner.isBusy && settingsWindow?.isKeyWindow != true
         case #selector(showProgramInput):
             return workspace.runner.acceptsInput
         case #selector(stopRun):
@@ -264,6 +266,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func saveFile() { workspace.saveActive() }
     @objc private func saveFileAs() { workspace.saveActive(choosingLocation: true) }
     @objc private func closeFile() {
+        if let settingsWindow, settingsWindow.isKeyWindow {
+            settingsWindow.performClose(nil)
+            return
+        }
         if let file = workspace.activeFile { workspace.close(file) }
     }
     @objc private func enlargeFont() { workspace.preferences.fontSize = min(30, workspace.preferences.fontSize + 1) }

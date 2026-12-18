@@ -9,6 +9,7 @@ struct ChatTurn: Codable, Identifiable {
     var attachment: ChatAttachment?
     var model: String?
     var interrupted = false
+    var serviceID: String?
 
     var prompt: String {
         guard let attachment else { return text }
@@ -90,13 +91,32 @@ struct ChatArchive {
 }
 
 @Observable
-final class LocalChat {
+final class ChatClient {
+    private(set) var configuration = ChatConfiguration.load()
+    private var connectionID = UUID()
     private(set) var models: [String] = []
     private(set) var connecting = false
     private(set) var problem: String?
     private var service: Process?
     private let endpoint = URL(string: "http://127.0.0.1:11434")!
     private let session = URLSession(configuration: .ephemeral)
+
+    var isCustom: Bool { configuration.provider == .compatible }
+    var serviceID: String? { isCustom ? try? configuration.endpoint().absoluteString : nil }
+    var serviceName: String {
+        if isCustom { return (try? configuration.endpoint().host) ?? "自定义 API" }
+        return "本机 Ollama"
+    }
+
+    func configure(_ settings: ChatConfiguration) throws {
+        guard settings != configuration else { return }
+        UserDefaults.standard.set(try JSONEncoder().encode(settings), forKey: ChatConfiguration.preference)
+        connectionID = UUID()
+        connecting = false
+        problem = nil
+        configuration = settings
+        models = isCustom ? [settings.model] : []
+    }
 
     var preferredModel: String {
         let last = UserDefaults.standard.string(forKey: "chatModel") ?? ""
@@ -105,28 +125,38 @@ final class LocalChat {
     }
 
     func connect() async {
-        guard !connecting else { return }
-        connecting = true
+        let token = UUID()
+        connectionID = token
         problem = nil
-        defer { connecting = false }
+        if isCustom {
+            models = [configuration.model]
+            connecting = false
+            return
+        }
+        connecting = true
+        defer { if connectionID == token { connecting = false } }
         do {
+            var available: [String] = []
             do {
-                models = try await listModels()
+                available = try await listModels()
             } catch let error as URLError where error.code == .cannotConnectToHost {
-                models = []
+                guard token == connectionID, !Task.isCancelled else { return }
                 try startService()
                 for _ in 0..<30 {
                     try await Task.sleep(for: .milliseconds(200))
+                    guard token == connectionID else { return }
                     if let names = try? await listModels() {
-                        models = names
+                        available = names
                         break
                     }
                 }
-                if models.isEmpty { models = try await listModels() }
+                if available.isEmpty { available = try await listModels() }
             }
+            guard token == connectionID, !Task.isCancelled else { return }
+            models = available
             if models.isEmpty { problem = "Ollama 里还没有本地模型。请先在终端运行 ollama pull qwen3.5:2b。" }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, token == connectionID else { return }
             models = []
             problem = "无法连接本机 Ollama。请确认已安装，或在终端运行 ollama serve。"
         }
@@ -165,6 +195,7 @@ final class LocalChat {
     }
 
     func close() {
+        connectionID = UUID()
         if let service, service.isRunning { service.terminate() }
         service = nil
     }
@@ -176,15 +207,15 @@ final class LocalChat {
         let error: String?
     }
 
-    struct Failure: LocalizedError {
-        let message: String
-        var errorDescription: String? { message }
-    }
-
     func reply(to turns: [ChatTurn], model: String, receive: (String) -> Void) async throws {
         let instructions = "你是 LycheeCpp 中的对话助手。用用户的语言直接回答，也可以聊编程以外的话题。代码请用带语言的 Markdown 围栏，开始和结束的三个反引号都要单独占一行。请检查 C++ 示例的头文件、命名空间和返回值。只有用户附上的代码和文字可供参考，不能直接读取或执行本机文件。"
         var messages = [["role": "system", "content": instructions]]
-        messages += turns.filter { !$0.interrupted }.map { ["role": $0.role.rawValue, "content": $0.prompt] }
+        messages += turns.map { ["role": $0.role.rawValue, "content": $0.prompt] }
+        if isCustom {
+            let key = try APIKeychain.read(for: configuration.endpoint())
+            try await ChatAPI.reply(configuration: configuration, key: key, messages: messages, receive: receive)
+            return
+        }
         var request = URLRequest(url: endpoint.appending(path: "api/chat"), timeoutInterval: 150)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -198,13 +229,13 @@ final class LocalChat {
         for try await line in stream.lines {
             try Task.checkCancellation()
             guard let packet = try? decoder.decode(Packet.self, from: Data(line.utf8)) else {
-                throw Failure(message: "模型返回了无法读取的内容，请重试。")
+                throw ChatFailure("模型返回了无法读取的内容，请重试。")
             }
-            if let error = packet.error { throw Failure(message: error) }
-            guard ok else { throw Failure(message: "模型请求失败，请检查选择的模型。") }
+            if let error = packet.error { throw ChatFailure(error) }
+            guard ok else { throw ChatFailure("模型请求失败，请检查选择的模型。") }
             if let text = packet.message?.content, !text.isEmpty { receive(text) }
             if packet.done == true { return }
         }
-        throw Failure(message: "回复中断，请重试。")
+        throw ChatFailure("回复中断，请重试。")
     }
 }

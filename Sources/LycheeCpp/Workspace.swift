@@ -51,6 +51,7 @@ final class Workspace {
     var line = 1
     var column = 1
     let preferences = Preferences()
+    var settingsPage = SettingsPage.appearance
     var showsChat = false
     var chatExpanded = false
     var editorCovered = false

@@ -1,14 +1,17 @@
 import SwiftUI
 
+enum SettingsPage: Hashable { case appearance, editor, compiler, chat, terminal }
+
 struct PreferencesView: View {
     @Bindable var workspace: Workspace
 
     var body: some View {
-        TabView {
-            AppearanceSettings(workspace: workspace).tabItem { Label("外观", systemImage: "paintpalette") }
-            editor.tabItem { Label("编辑器", systemImage: "curlybraces") }
-            compiler.tabItem { Label("编译", systemImage: "hammer") }
-            terminal.tabItem { Label("终端", systemImage: "terminal") }
+        TabView(selection: $workspace.settingsPage) {
+            AppearanceSettings(workspace: workspace).tabItem { Label("外观", systemImage: "paintpalette") }.tag(SettingsPage.appearance)
+            editor.tabItem { Label("编辑器", systemImage: "curlybraces") }.tag(SettingsPage.editor)
+            compiler.tabItem { Label("编译", systemImage: "hammer") }.tag(SettingsPage.compiler)
+            ChatPreferences(chat: workspace.chat).tabItem { Label("AI 对话", systemImage: "bubble.left.and.bubble.right") }.tag(SettingsPage.chat)
+            terminal.tabItem { Label("终端", systemImage: "terminal") }.tag(SettingsPage.terminal)
         }
         .frame(width: 522, height: 430)
         .padding(14)

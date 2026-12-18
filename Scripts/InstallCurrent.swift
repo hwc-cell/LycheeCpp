@@ -15,29 +15,39 @@ func fail(_ message: String) -> Never {
     exit(1)
 }
 
-func version(of app: URL) -> String {
+func version(of app: URL) -> (name: String, build: Int) {
     guard let bundle = Bundle(url: app), bundle.bundleIdentifier == "local.lycheecpp.editor",
+          let buildNumber = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String,
+          let build = Int(buildNumber), build > 0,
           let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
           version.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil else {
         fail("无法确认 LycheeCpp 的版本，已保留原有应用。")
     }
-    return version
+    return (version, build)
 }
 
 let nextVersion = version(of: archive)
 let exists = manager.fileExists(atPath: current.path)
 if exists {
     let previous = version(of: current)
-    guard previous.compare(nextVersion, options: .numeric) != .orderedDescending else {
-        print("保留较新的 LycheeCpp \(previous)")
+    guard previous.build <= nextVersion.build else {
+        print("保留较新的 LycheeCpp \(previous.name)（构建 \(previous.build)）")
         exit(0)
     }
-    let backup = releases.appendingPathComponent(previous).appendingPathComponent("LycheeCpp.app")
-    guard try current.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false,
-          manager.contentsEqual(atPath: current.path, andPath: backup.path) else {
+    let candidates = [previous.name, "\(previous.name)-build.\(previous.build)"]
+    let archived = candidates.contains { directory in
+        let backup = releases.appendingPathComponent(directory).appendingPathComponent("LycheeCpp.app")
+        return manager.contentsEqual(atPath: current.path, andPath: backup.path)
+    }
+    guard try current.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == false, archived else {
         fail("现有应用与归档版本不同，已保留原有应用。")
     }
-    if previous == nextVersion { exit(0) }
+    if previous.build == nextVersion.build {
+        guard manager.contentsEqual(atPath: current.path, andPath: archive.path) else {
+            fail("构建号已使用，请增加 CFBundleVersion。")
+        }
+        exit(0)
+    }
 }
 
 try manager.createDirectory(at: staging, withIntermediateDirectories: false)

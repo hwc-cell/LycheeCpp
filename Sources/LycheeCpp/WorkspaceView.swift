@@ -30,7 +30,10 @@ struct WorkspaceView: View {
                         .allowsHitTesting(!full)
                         .accessibilityHidden(full)
                     if workspace.showsChat {
-                        ChatPanel(workspace: workspace, chat: workspace.chat, palette: palette, compact: compact)
+                        ChatPanel(workspace: workspace, chat: workspace.chat, palette: palette, compact: compact) {
+                            workspace.settingsPage = .chat
+                            openSettings()
+                        }
                             .frame(width: full ? space.size.width : width)
                             .frame(maxHeight: .infinity)
                             .overlay(alignment: .leading) {

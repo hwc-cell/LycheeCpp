@@ -59,26 +59,47 @@ final class ChatThread: Identifiable {
         save()
     }
 
-    func model(in client: LocalChat) -> String {
+    func model(in client: ChatClient) -> String {
         client.models.contains(conversation.model) ? conversation.model : client.preferredModel
     }
 
-    func send(using client: LocalChat) {
+    func send(using client: ChatClient) {
         guard canSend, !model(in: client).isEmpty else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let turn = ChatTurn(role: .user, text: text.isEmpty ? "请解释附件内容。" : text, attachment: attachment)
+        let turn = ChatTurn(role: .user, text: text.isEmpty ? "请解释附件内容。" : text,
+                            attachment: attachment, serviceID: client.serviceID)
         conversation.turns.append(turn)
         conversation.attachment = nil
         conversation.draft = ""
         generate(using: client)
     }
 
-    func retry(using client: LocalChat) {
-        guard !busy, !turns.isEmpty, !model(in: client).isEmpty else { return }
+    func canRetry(using client: ChatClient) -> Bool {
+        guard let question = turns.last(where: { $0.role == .user }) else { return false }
+        return question.serviceID == client.serviceID && !busy && !client.connecting && !model(in: client).isEmpty
+    }
+
+    func retry(using client: ChatClient) {
+        guard canRetry(using: client) else { return }
         generate(using: client, replacingLast: turns.last?.role == .assistant)
     }
 
-    private func generate(using client: LocalChat, replacingLast: Bool = false) {
+    private var pendingServiceID: String?
+
+    static func history(for turns: [ChatTurn], serviceID: String?) -> [ChatTurn] {
+        guard let last = turns.last, last.role == .user else { return [] }
+        var history: [ChatTurn] = []
+        for (index, turn) in turns.dropLast().enumerated() where turn.role == .assistant {
+            guard index > 0, !turn.interrupted, turn.serviceID == serviceID else { continue }
+            let question = turns[index - 1]
+            if question.role == .user, question.serviceID == serviceID {
+                history.append(contentsOf: [question, turn])
+            }
+        }
+        return history + [last]
+    }
+
+    private func generate(using client: ChatClient, replacingLast: Bool = false) {
         let model = model(in: client)
         let token = UUID()
         generation = token
@@ -87,16 +108,19 @@ final class ChatThread: Identifiable {
         error = nil
         partial = ""
         save()
-        let history = replacingLast ? Array(turns.dropLast()) : turns
+        pendingServiceID = client.serviceID
+        let questions = replacingLast ? Array(turns.dropLast()) : turns
+        let history = Self.history(for: questions, serviceID: client.serviceID)
         task = Task { [weak self] in
             do {
+                try Task.checkCancellation()
                 try await client.reply(to: history, model: model) { chunk in
                     guard let self, self.generation == token else { return }
                     self.partial += chunk
                 }
                 guard let self, generation == token else { return }
                 if partial.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    throw LocalChat.Failure(message: "模型未返回文字，请重试或切换模型。")
+                    throw ChatFailure("模型未返回文字，请重试或切换模型。")
                 }
                 if replacingLast { conversation.turns.removeLast() }
                 finish(interrupted: false)
@@ -118,7 +142,7 @@ final class ChatThread: Identifiable {
     private func finish(interrupted: Bool) {
         if !partial.isEmpty && !(interrupted && turns.last?.role == .assistant) {
             conversation.turns.append(ChatTurn(role: .assistant, text: partial, model: conversation.model,
-                                               interrupted: interrupted))
+                                               interrupted: interrupted, serviceID: pendingServiceID))
         }
         partial = ""
         generation = nil
@@ -165,7 +189,7 @@ final class ChatThread: Identifiable {
 
 @Observable
 final class ChatStore {
-    let client = LocalChat()
+    let client = ChatClient()
     private let archive: ChatArchive
     private(set) var threads: [ChatThread]
     var current: ChatThread
@@ -183,6 +207,21 @@ final class ChatStore {
         current = initial
         self.threads = threads.isEmpty ? [initial] : threads
         if failed { alert = "部分本地对话读取失败，请检查对话目录。" }
+    }
+
+    func apply(_ settings: ChatConfiguration, newKey: String? = nil) throws {
+        guard !threads.contains(where: { $0.busy }) else {
+            throw ChatFailure("请先停止正在生成的回复，或等回复完成再切换服务。")
+        }
+        let validated = try settings.validated()
+        if validated.provider == .compatible, let newKey {
+            try APIKeychain.store(newKey, for: validated.endpoint())
+        }
+        let previous = client.serviceID
+        try client.configure(validated)
+        if previous != client.serviceID {
+            newChat()
+        }
     }
 
     func select(_ thread: ChatThread) {

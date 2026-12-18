@@ -5,6 +5,7 @@ struct ChatPanel: View {
     @Bindable var chat: ChatStore
     let palette: EditorPalette
     let compact: Bool
+    let openSettings: () -> Void
     @State private var renaming: ChatThread?
     @State private var showRename = false
     @State private var showDelete = false
@@ -18,12 +19,13 @@ struct ChatPanel: View {
             if chat.showHistory {
                 history
             } else {
-                ThreadView(workspace: workspace, chat: chat, thread: chat.current, palette: palette)
+                ThreadView(workspace: workspace, chat: chat, thread: chat.current, palette: palette,
+                           openSettings: openSettings)
                     .id(chat.current.id)
             }
         }
         .background(palette.panel)
-        .task { await chat.client.connect() }
+        .task(id: chat.client.configuration) { await chat.client.connect() }
         .alert("重命名对话", isPresented: $showRename) {
             TextField("对话标题", text: $name)
             Button("取消", role: .cancel) {}
@@ -119,13 +121,14 @@ private struct ThreadView: View {
     let chat: ChatStore
     @Bindable var thread: ChatThread
     let palette: EditorPalette
+    let openSettings: () -> Void
     @FocusState private var focused: Bool
     @State private var follow = true
 
     var body: some View {
         VStack(spacing: 0) {
             messages
-            if let issue = thread.saveError ?? thread.error ?? chat.client.problem {
+            if let issue = thread.saveError ?? chat.client.problem ?? thread.error {
                 HStack {
                     Text(issue).font(.callout).lineLimit(3).help(issue)
                     Spacer(minLength: 4)
@@ -133,7 +136,7 @@ private struct ThreadView: View {
                         Button("重试保存") { thread.save() }
                     } else if chat.client.problem != nil || chat.client.models.isEmpty {
                         Button("重新连接") { Task { await chat.client.connect() } }
-                    } else {
+                    } else if thread.canRetry(using: chat.client) {
                         Button("重试") { thread.retry(using: chat.client) }
                     }
                 }
@@ -154,7 +157,7 @@ private struct ThreadView: View {
                     if thread.turns.isEmpty { suggestions }
                     ForEach(thread.turns) { turn in
                         ChatMessage(turn: turn, workspace: workspace, palette: palette,
-                                    editable: !thread.busy && thread.turns.last?.id == turn.id)
+                                    editable: thread.turns.last?.id == turn.id && thread.canRetry(using: chat.client))
                     }
                     if thread.busy {
                         if thread.partial.isEmpty {
@@ -165,7 +168,7 @@ private struct ThreadView: View {
                         } else {
                             ReplyText(text: thread.partial, workspace: workspace, palette: palette)
                         }
-                    } else if thread.turns.last?.role == .user && thread.error == nil {
+                    } else if thread.turns.last?.role == .user && thread.error == nil && thread.canRetry(using: chat.client) {
                         Button("重新生成") { thread.retry(using: chat.client) }
                     }
                     Color.clear.frame(height: 1).id("last")
@@ -192,7 +195,7 @@ private struct ThreadView: View {
     private var suggestions: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("AI 对话").font(.title2.weight(.semibold))
-            Text("使用本机 Ollama。点回形针可以附上代码或运行结果。")
+            Text("使用\(chat.client.serviceName)。点回形针可以附上代码或运行结果。")
                 .foregroundStyle(palette.muted).font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             if workspace.activeFile != nil {
@@ -223,6 +226,11 @@ private struct ThreadView: View {
                     ChromeIconButton("移除附件", icon: "xmark", palette: palette, size: 10) { thread.attachment = nil }
                 }
             }
+            if chat.client.isCustom {
+                Label(chat.client.serviceName, systemImage: "network")
+                    .font(.caption).foregroundStyle(palette.muted)
+                    .lineLimit(1).truncationMode(.middle)
+            }
             TextField("输入消息，Shift + 回车换行", text: $thread.draft, axis: .vertical)
                 .font(.system(size: 14))
                 .textFieldStyle(.plain).lineLimit(2...6)
@@ -245,15 +253,20 @@ private struct ThreadView: View {
                 } label: { Image(systemName: "paperclip") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("附加内容")
                 Menu {
-                    ForEach(chat.client.models, id: \.self) { model in
-                        Button { thread.selectModel(model) } label: {
-                            if model == thread.model(in: chat.client) {
-                                Label(model, systemImage: "checkmark")
-                            } else { Text(model) }
+                    if chat.client.isCustom {
+                        Text(chat.client.configuration.model)
+                    } else {
+                        ForEach(chat.client.models, id: \.self) { model in
+                            Button { thread.selectModel(model) } label: {
+                                if model == thread.model(in: chat.client) {
+                                    Label(model, systemImage: "checkmark")
+                                } else { Text(model) }
+                            }
                         }
+                        Button("刷新本地模型") { Task { await chat.client.connect() } }
                     }
                     Divider()
-                    Button("刷新本地模型") { Task { await chat.client.connect() } }
+                    Button("AI 服务设置…", action: openSettings)
                 } label: {
                     Text(chat.client.connecting ? "正在连接…" : chat.client.models.isEmpty ? "选择模型" : thread.model(in: chat.client))
                         .lineLimit(1).truncationMode(.middle)

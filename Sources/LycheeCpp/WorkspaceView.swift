@@ -4,7 +4,9 @@ struct WorkspaceView: View {
     @Bindable var workspace: Workspace
     let openSettings: () -> Void
     let updateTitle: (String) -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var motion = InterfaceMotion()
+    @Namespace private var panelSelection
+    @Namespace private var tabSelection
     @Environment(\.colorScheme) private var colorScheme
     @State private var chatWidth: CGFloat = 366
     @GestureState private var chatDrag: CGFloat = 0
@@ -47,8 +49,13 @@ struct WorkspaceView: View {
                                             })
                                 }
                             }
+                            .transition(full ? .opacity : motion.slide(from: .trailing))
+                            .zIndex(1)
                     }
                 }
+                .clipped()
+                .animation(motion.pane, value: workspace.showsChat)
+                .animation(motion.pane, value: workspace.chatExpanded)
                 .onChange(of: full, initial: true) { _, covered in
                     workspace.editorCovered = covered
                 }
@@ -81,7 +88,8 @@ struct WorkspaceView: View {
         HStack(spacing: 0) {
             if workspace.showsSidebar {
                 fileList.frame(width: 194)
-                Divider()
+                    .overlay(alignment: .trailing) { Divider() }
+                    .transition(motion.slide(from: .leading))
             }
             GeometryReader { layout in
                 let minimum: CGFloat = workspace.runner.showsInput && workspace.bottomPanel == .output ? 146 : 100
@@ -89,17 +97,27 @@ struct WorkspaceView: View {
                 let baseHeight = min(maximum, max(minimum, panelHeight))
                 let height = min(maximum, max(minimum, baseHeight - resizeOffset))
                 VStack(spacing: 0) {
-                    if workspace.files.count > 1 && !workspace.showsSidebar { tabs }
+                    if workspace.files.count > 1 && !workspace.showsSidebar {
+                        tabs.transition(.opacity)
+                    }
                     editorArea
                     if workspace.showsConsole {
-                        resizeHandle(height: baseHeight, minimum: minimum, maximum: maximum)
-                        WorkspacePanel(workspace: workspace, palette: palette)
-                            .frame(height: height)
+                        VStack(spacing: 0) {
+                            resizeHandle(height: baseHeight, minimum: minimum, maximum: maximum)
+                            WorkspacePanel(workspace: workspace, palette: palette)
+                                .frame(height: height)
+                        }
+                        .transition(motion.slide(from: .bottom))
+                        .zIndex(1)
                     }
                 }
                 .background(palette.editor)
+                .clipped()
+                .animation(motion.pane, value: workspace.showsConsole)
             }
         }
+        .clipped()
+        .animation(motion.pane, value: workspace.showsSidebar)
     }
 
     private var fileList: some View {
@@ -113,6 +131,7 @@ struct WorkspaceView: View {
                     LazyVStack(spacing: 2) {
                         ForEach(workspace.files) { file in fileButton(file, inSidebar: true) }
                     }
+                    .animation(motion.feedback, value: workspace.selection)
                     .padding(.bottom, 8)
                 }
                 .onChange(of: workspace.selection, initial: true) { _, id in
@@ -130,6 +149,7 @@ struct WorkspaceView: View {
                 HStack(spacing: 0) {
                     ForEach(workspace.files) { file in fileButton(file, inSidebar: false) }
                 }
+                .animation(motion.feedback, value: workspace.selection)
             }
             .scrollIndicators(.hidden)
             .onChange(of: workspace.selection, initial: true) { _, id in
@@ -175,7 +195,10 @@ struct WorkspaceView: View {
                 (selected ? palette.editor : palette.shell)
                     .overlay(alignment: .trailing) { Divider() }
                     .overlay(alignment: .top) {
-                        if selected { Rectangle().fill(palette.accent).frame(height: 2) }
+                        if selected {
+                            Rectangle().fill(palette.accent).frame(height: 2)
+                                .matchedGeometryEffect(id: "tab", in: tabSelection)
+                        }
                     }
             }
         }
@@ -230,6 +253,8 @@ struct WorkspaceView: View {
             if workspace.runner.phase != .ready {
                 Text(workspace.runner.phase.title)
                     .foregroundStyle(statusColor)
+                    .contentTransition(.opacity)
+                    .animation(motion.feedback, value: workspace.runner.phase)
             }
             if workspace.activeFile?.isEdited == true {
                 Text("未保存").foregroundStyle(palette.muted)
@@ -261,6 +286,7 @@ struct WorkspaceView: View {
             .help("主题")
             ChromeIconButton("设置 ⌘,", icon: "gearshape", palette: palette, action: openSettings)
         }
+        .animation(motion.feedback, value: workspace.bottomPanel)
         .lineLimit(1)
         .foregroundStyle(palette.muted)
         .font(.system(size: 11, weight: .regular))
@@ -291,9 +317,11 @@ struct WorkspaceView: View {
             .padding(.horizontal, 6).frame(height: 34)
             .contentShape(Rectangle())
             .overlay(alignment: .top) {
-                Rectangle().fill(palette.accent).frame(height: 2)
-                    .opacity(active ? 1 : 0)
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: active)
+                if active {
+                    Rectangle().fill(palette.accent).frame(height: 2)
+                        .matchedGeometryEffect(id: "panel", in: panelSelection)
+                        .transition(.opacity)
+                }
             }
         }
         .buttonStyle(.plain)

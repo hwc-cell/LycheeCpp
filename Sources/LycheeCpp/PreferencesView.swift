@@ -79,6 +79,7 @@ struct PreferencesView: View {
 private struct AppearanceSettings: View {
     @Bindable var workspace: Workspace
     @Environment(\.colorScheme) private var system
+    private var motion = InterfaceMotion()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -95,6 +96,7 @@ private struct AppearanceSettings: View {
                     themeButton(theme)
                 }
             }
+            .animation(motion.feedback, value: workspace.theme)
             Divider()
             Text("Dock 图标").font(.headline)
             HStack(spacing: 8) {
@@ -116,6 +118,7 @@ private struct AppearanceSettings: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+            .animation(motion.feedback, value: workspace.dockIcon)
         }
         .padding(.horizontal, 20)
         .frame(maxHeight: .infinity, alignment: .center)
@@ -153,7 +156,11 @@ private struct AppearanceSettings: View {
 
     private func optionName(_ name: String, selected: Bool) -> some View {
         HStack(spacing: 4) {
-            if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
+            if selected {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color.accentColor)
+                    .transition(motion.detail)
+            }
             Text(name)
         }.font(.system(size: 12, weight: selected ? .semibold : .regular))
     }

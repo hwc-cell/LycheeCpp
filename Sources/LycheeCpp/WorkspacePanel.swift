@@ -3,6 +3,7 @@ import SwiftUI
 struct WorkspacePanel: View {
     @Bindable var workspace: Workspace
     let palette: EditorPalette
+    private var motion = InterfaceMotion()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -11,6 +12,7 @@ struct WorkspacePanel: View {
                 output
                 if workspace.runner.showsInput {
                     ProgramInput(runner: workspace.runner)
+                        .transition(motion.detail)
                 }
             case .problems: problems
             case .terminal:
@@ -28,6 +30,8 @@ struct WorkspacePanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.panel)
+        .animation(motion.feedback, value: workspace.runner.showsInput)
+        .animation(motion.feedback, value: workspace.bottomPanel)
     }
 
     private var output: some View {

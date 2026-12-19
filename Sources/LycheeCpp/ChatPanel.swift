@@ -6,6 +6,7 @@ struct ChatPanel: View {
     let palette: EditorPalette
     let compact: Bool
     let openSettings: () -> Void
+    private var motion = InterfaceMotion()
     @State private var renaming: ChatThread?
     @State private var showRename = false
     @State private var showDelete = false
@@ -16,13 +17,19 @@ struct ChatPanel: View {
         VStack(spacing: 0) {
             header
             Divider()
-            if chat.showHistory {
-                history
-            } else {
-                ThreadView(workspace: workspace, chat: chat, thread: chat.current, palette: palette,
-                           openSettings: openSettings)
-                    .id(chat.current.id)
+            ZStack {
+                if chat.showHistory {
+                    history.transition(motion.slide(from: .leading))
+                } else {
+                    ThreadView(workspace: workspace, chat: chat, thread: chat.current, palette: palette,
+                               openSettings: openSettings)
+                        .id(chat.current.id)
+                        .transition(.opacity)
+                }
             }
+            .clipped()
+            .animation(motion.pane, value: chat.showHistory)
+            .animation(motion.feedback, value: chat.current.id)
         }
         .background(palette.panel)
         .task(id: chat.client.configuration) { await chat.client.connect() }
@@ -122,6 +129,7 @@ private struct ThreadView: View {
     @Bindable var thread: ChatThread
     let palette: EditorPalette
     let openSettings: () -> Void
+    private var motion = InterfaceMotion()
     @FocusState private var focused: Bool
     @State private var follow = true
 
@@ -143,6 +151,7 @@ private struct ThreadView: View {
                 .foregroundStyle(palette.muted).padding(.horizontal, 14).padding(.bottom, 8)
             }
             composer
+                .animation(motion.feedback, value: thread.attachment != nil)
                 .frame(maxWidth: 760)
                 .padding(.horizontal, 12).padding(.bottom, 12)
         }
@@ -158,6 +167,7 @@ private struct ThreadView: View {
                     ForEach(thread.turns) { turn in
                         ChatMessage(turn: turn, workspace: workspace, palette: palette,
                                     editable: thread.turns.last?.id == turn.id && thread.canRetry(using: chat.client))
+                            .transition(turn.role == .user ? motion.detail : .identity)
                     }
                     if thread.busy {
                         if thread.partial.isEmpty {
@@ -173,6 +183,7 @@ private struct ThreadView: View {
                     }
                     Color.clear.frame(height: 1).id("last")
                 }
+                .animation(motion.feedback, value: thread.turns.last(where: { $0.role == .user })?.id)
                 .font(.system(size: 14))
                 .frame(maxWidth: 760, alignment: .leading)
                 .padding(16)
@@ -184,7 +195,9 @@ private struct ThreadView: View {
             .onChange(of: thread.turns.count) { proxy.scrollTo("last", anchor: .bottom) }
             .overlay(alignment: .bottomTrailing) {
                 if !follow && !thread.turns.isEmpty {
-                    Button { proxy.scrollTo("last", anchor: .bottom) } label: {
+                    Button {
+                        withAnimation(motion.pane) { proxy.scrollTo("last", anchor: .bottom) }
+                    } label: {
                         Image(systemName: "arrow.down")
                     }.buttonBorderShape(.circle).padding(10).help("回到最新消息")
                 }
@@ -225,6 +238,7 @@ private struct ThreadView: View {
                     AttachmentPreview(attachment: attachment, palette: palette)
                     ChromeIconButton("移除附件", icon: "xmark", palette: palette, size: 10) { thread.attachment = nil }
                 }
+                .transition(motion.detail)
             }
             if chat.client.isCustom {
                 Label(chat.client.serviceName, systemImage: "network")
@@ -278,19 +292,26 @@ private struct ThreadView: View {
                     if thread.busy { thread.stop() } else { send() }
                 } label: {
                     Image(systemName: thread.busy ? "stop.fill" : "arrow.up").fontWeight(.semibold)
+                        .contentTransition(motion.symbol)
                         .frame(width: 21, height: 22)
                 }
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.circle)
                 .tint(thread.busy ? .red : Color(red: 0.04, green: 0.46, blue: 0.40))
                 .disabled(!thread.busy && (!thread.canSend || chat.client.models.isEmpty || chat.client.connecting))
+                .animation(motion.feedback, value: thread.busy)
+                .animation(motion.feedback, value: thread.canSend)
                 .accessibilityLabel(thread.busy ? "停止生成" : "发送消息")
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
         .padding(11)
         .background(palette.editor, in: .rect(cornerRadius: 13))
-        .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(focused ? palette.accent : palette.border).allowsHitTesting(false) }
+        .overlay {
+            RoundedRectangle(cornerRadius: 13).strokeBorder(focused ? palette.accent : palette.border)
+                .animation(motion.feedback, value: focused)
+                .allowsHitTesting(false)
+        }
     }
 
     private func send() {

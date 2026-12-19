@@ -26,6 +26,7 @@ struct FileControls: View {
 struct WorkspaceToolbar: View {
     @Bindable var workspace: Workspace
     @State private var configurationOpen = false
+    private var motion = InterfaceMotion()
 
     var body: some View {
         HStack(spacing: 9) {
@@ -61,6 +62,7 @@ struct WorkspaceToolbar: View {
                 Label(workspace.runner.isBusy ? "停止" : "运行",
                       systemImage: workspace.runner.isBusy ? "stop.fill" : "play.fill")
                     .labelStyle(.titleAndIcon)
+                    .contentTransition(.opacity)
                     .padding(.horizontal, 5)
                     .fixedSize()
             }
@@ -68,6 +70,7 @@ struct WorkspaceToolbar: View {
             .buttonBorderShape(.capsule)
             .tint(workspace.runner.isBusy ? .red : Color(red: 0.04, green: 0.46, blue: 0.40))
             .disabled(workspace.activeFile?.isRunnable != true && !workspace.runner.isBusy)
+            .animation(motion.feedback, value: workspace.runner.isBusy)
             .help(workspace.runner.isBusy ? "停止 ⌘." : "编译并运行 ⌘R")
         }
         .padding(.horizontal, 7)
@@ -180,6 +183,7 @@ private struct RunOptionsView: View {
 }
 
 struct ChromeIconButton: View {
+    private var motion = InterfaceMotion()
     let label: String
     let icon: String
     let palette: EditorPalette
@@ -197,6 +201,8 @@ struct ChromeIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: icon)
+                .contentTransition(motion.symbol)
+                .animation(motion.feedback, value: icon)
                 .font(.system(size: size, weight: .medium))
                 .frame(width: 25, height: 25)
                 .contentShape(Rectangle())
@@ -209,6 +215,7 @@ struct ChromeIconButton: View {
 
 private struct ChromeButtonStyle: ButtonStyle {
     let palette: EditorPalette
+    private var motion = InterfaceMotion()
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
 
@@ -218,6 +225,9 @@ private struct ChromeButtonStyle: ButtonStyle {
             .background(hovered || configuration.isPressed ? palette.hover : .clear,
                         in: RoundedRectangle(cornerRadius: 6))
             .opacity(enabled ? 1 : 0.45)
+            .scaleEffect(motion.pressedScale(configuration.isPressed))
+            .animation(motion.press, value: configuration.isPressed)
+            .animation(motion.feedback, value: hovered)
             .onHover { hovered = $0 }
     }
 }

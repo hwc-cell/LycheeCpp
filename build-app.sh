@@ -33,6 +33,8 @@ xcrun swift -module-cache-path "$scratch/SwiftModuleCache" Scripts/MakeIcon.swif
 cp Assets/Icons/*.png "$app/Contents/Resources/"
 cp Assets/SwiftTerm-LICENSE.txt "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
 ditto "$binaries/SwiftTerm_SwiftTerm.bundle" "$app/Contents/Resources/SwiftTerm_SwiftTerm.bundle"
+# Remove linker debug maps with machine-specific paths before signing.
+xcrun strip -S "$app/Contents/MacOS/LycheeCpp"
 codesign --force --sign - "$app"
 ditto "$app" "$output/LycheeCpp.app"
 printf '%s\n' "$output/LycheeCpp.app"

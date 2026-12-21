@@ -2,6 +2,18 @@
 
 LycheeCpp 是面向 macOS 14 及以上版本的原生 C++ 编辑器。界面使用 SwiftUI，代码输入使用 AppKit。应用内置一个可直接运行的 C++ 示例。
 
+## 下载与安装
+
+[下载最新版 macOS 安装包](https://github.com/hwc-cell/LycheeCpp/releases/latest) · [全部版本](https://github.com/hwc-cell/LycheeCpp/releases)
+
+1. 在发布页的 **Assets** 中下载以 `.dmg` 结尾的安装包，同一个安装包支持 Apple Silicon 和 Intel Mac。
+2. 打开 DMG，把 LycheeCpp 拖入「应用程序」，再从「应用程序」启动。
+3. 按 `⌘R` 编译并运行内置示例。若尚未安装 Apple 命令行工具，请在终端运行 `xcode-select --install`。
+
+当前版本采用本地签名，尚未经过 Apple 公证。也可以按照下方说明从源码构建。
+
+## 主要功能
+
 - 右下角可切换明亮、暖纸、薄荷、暗黑、深海、暮紫六套主题，也可以跟随系统。「设置 → 外观」提供配色预览和五款运行时 Dock 图标，选择会保留到下次启动。
 - 打开多个文件后可通过顶部标签切换。点左上角的侧栏按钮可切换到文件列表。底部的「输出」「问题」「终端」可随时展开或收起。
 - 「文件 → 从模板新建」提供基础程序、竞赛多组输入、读入并排序三个示例。

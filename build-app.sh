@@ -27,10 +27,11 @@ for size in 16 32 128 256 512; do
     sips -z "$((size * 2))" "$((size * 2))" Assets/AppIcon.png \
         --out "$scratch/AppIcon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
-# Assemble the icon and ship the terminal dependency's redistribution notice.
+# Assemble the icon and include both license notices.
 xcrun swift -module-cache-path "$scratch/SwiftModuleCache" Scripts/MakeIcon.swift \
     "$scratch/AppIcon.iconset" "$app/Contents/Resources/AppIcon.icns"
 cp Assets/Icons/*.png "$app/Contents/Resources/"
+cp LICENSE "$app/Contents/Resources/LICENSE"
 cp Assets/SwiftTerm-LICENSE.txt "$app/Contents/Resources/SwiftTerm-LICENSE.txt"
 ditto "$binaries/SwiftTerm_SwiftTerm.bundle" "$app/Contents/Resources/SwiftTerm_SwiftTerm.bundle"
 # Remove linker debug maps with machine-specific paths before signing.

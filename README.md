@@ -76,3 +76,9 @@ open dist/LycheeCpp.app
 ./install-release.sh dist/LycheeCpp.app
 open /Applications/LycheeCpp.app
 ```
+
+## 开源许可
+
+LycheeCpp 采用 [MIT 许可证](LICENSE)。分发软件副本或其中的重要部分时，请保留版权声明和许可声明。
+
+内置终端使用 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm)，其[许可声明](Assets/SwiftTerm-LICENSE.txt)随应用一同分发。

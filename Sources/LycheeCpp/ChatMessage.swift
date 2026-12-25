@@ -7,6 +7,7 @@ enum ChatBlock: Equatable {
     static func parse(_ text: String) -> [ChatBlock] {
         var result: [ChatBlock] = []
         var language: String?
+        var fence = ""
         var lines: [String] = []
         func flush() {
             let content = lines.joined(separator: "\n")
@@ -19,13 +20,18 @@ enum ChatBlock: Equatable {
         }
         for line in text.components(separatedBy: "\n") {
             let clean = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if clean.hasPrefix("```") && (language == nil || clean == "```") {
+            let ticks = clean.prefix { $0 == "`" }
+            if language == nil && ticks.count >= 3 {
                 flush()
-                language = language == nil ? String(clean.dropFirst(3)) : nil
-            } else if language != nil, clean.hasSuffix("```"),
-                      let fence = line.range(of: "```", options: .backwards) {
+                fence = String(ticks)
+                language = String(clean.dropFirst(ticks.count)).trimmingCharacters(in: .whitespaces)
+            } else if language != nil && ticks.count >= fence.count && ticks.count == clean.count {
+                flush()
+                language = nil
+            } else if language != nil, clean.hasSuffix(fence),
+                      let marker = line.range(of: fence, options: .backwards) {
                 // Some models close a fence on the last line of the snippet.
-                lines.append(String(line[..<fence.lowerBound]))
+                lines.append(String(line[..<marker.lowerBound]))
                 flush()
                 language = nil
             } else {

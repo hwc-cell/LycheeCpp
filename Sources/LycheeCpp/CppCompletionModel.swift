@@ -75,6 +75,8 @@ struct CppCompletionModel {
         for (word, count) in transitions[context] ?? [:] where !inStandardLibrary || standardNames[word] != nil {
             scores[word, default: 0] += count * 12
         }
+        // An exact keyword or library member is already complete. Keep Return for the newline.
+        if !manually && vocabulary[prefix] != nil { return nil }
         let candidates = scores
             .filter { $0.key.hasPrefix(prefix) && $0.key != prefix }
             .sorted { lhs, rhs in

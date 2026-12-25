@@ -83,8 +83,9 @@ struct CodeEditor: NSViewRepresentable {
         editor.automaticCompletion = automaticCompletion
         editor.indentWidth = indentWidth
         if scroll.rulersVisible != lineNumbers { scroll.rulersVisible = lineNumbers }
-        if themeChanged || indentationChanged || coordinator.fontSize != fontSize || editor.string != file.text {
-            if editor.string != file.text { editor.string = file.text }
+        let textChanged = !editor.string.utf8.elementsEqual(file.text.utf8)
+        if themeChanged || indentationChanged || coordinator.fontSize != fontSize || textChanged {
+            if textChanged { editor.string = file.text }
             coordinator.style(editor)
         }
         if becameActive || (moved && navigation != nil) { coordinator.focusWhenActive(editor) }
@@ -332,7 +333,10 @@ final class CodeTextView: NSTextView {
         let indent = String(before.prefix { $0 == " " || $0 == "\t" })
         let extra = before.trimmingCharacters(in: .whitespaces).hasSuffix("{")
             ? String(repeating: " ", count: indentWidth) : ""
-        insertText("\n" + indent + extra, replacementRange: range)
+        let currentLine = source.substring(with: line)
+        let newline = currentLine.last.flatMap { $0.isNewline ? String($0) : nil }
+            ?? (source.contains("\r\n") ? "\r\n" : "\n")
+        insertText(newline + indent + extra, replacementRange: range)
     }
 }
 

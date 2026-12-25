@@ -13,7 +13,9 @@ struct ChatTurn: Codable, Identifiable {
 
     var prompt: String {
         guard let attachment else { return text }
-        return text + "\n\n" + attachment.title + "\n```" + attachment.language + "\n" + attachment.text + "\n```"
+        let longest = attachment.text.split(whereSeparator: { $0 != "`" }).map(\.count).max() ?? 0
+        let fence = String(repeating: "`", count: max(3, longest + 1))
+        return "\(text)\n\n\(attachment.title)\n\(fence)\(attachment.language)\n\(attachment.text)\n\(fence)"
     }
 }
 

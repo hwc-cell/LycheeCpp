@@ -11,9 +11,18 @@ final class SourceFile: Identifiable {
     var runConfiguration = RunConfiguration()
     @ObservationIgnored weak var editor: CodeTextView?
     private var savedText: String
+    private var savedTarget: URL?
+    private var hasBOM = false
+    private static let bom = Data([0xEF, 0xBB, 0xBF])
+
+    struct DiskConflict: LocalizedError {
+        var errorDescription: String? {
+            "文件已在其他位置被修改、移动或删除。请用「文件 → 另存为」保留编辑内容，或关闭后重新打开磁盘上的版本。"
+        }
+    }
 
     var name: String { url?.lastPathComponent ?? untitledName }
-    var isEdited: Bool { text != savedText }
+    var isEdited: Bool { !text.utf8.elementsEqual(savedText.utf8) }
     var isRunnable: Bool {
         ["cpp", "cc", "cxx", "c++"].contains((name as NSString).pathExtension.lowercased())
     }
@@ -23,11 +32,38 @@ final class SourceFile: Identifiable {
         self.url = url
         self.text = text
         self.savedText = text
+        self.savedTarget = url?.resolvingSymlinksInPath()
+    }
+
+    convenience init(contentsOf url: URL) throws {
+        let data = try Data(contentsOf: url)
+        let hasBOM = data.starts(with: Self.bom)
+        let bytes = data.dropFirst(hasBOM ? Self.bom.count : 0)
+        guard let text = String(bytes: bytes, encoding: .utf8) else {
+            throw CocoaError(.fileReadInapplicableStringEncoding)
+        }
+        self.init(name: url.lastPathComponent, url: url, text: text)
+        self.hasBOM = hasBOM
+    }
+
+    func checkDiskVersion() throws {
+        guard let url, let savedTarget else { return }
+        guard url.resolvingSymlinksInPath() == savedTarget,
+              let data = try? Data(contentsOf: savedTarget),
+              data.starts(with: Self.bom) == hasBOM,
+              data.dropFirst(hasBOM ? Self.bom.count : 0).elementsEqual(savedText.utf8) else {
+            throw DiskConflict()
+        }
     }
 
     func save(to destination: URL) throws {
-        try text.write(to: destination, atomically: true, encoding: .utf8)
+        let target = destination.resolvingSymlinksInPath()
+        if destination == url || target == savedTarget { try checkDiskVersion() }
+        var data = hasBOM ? Self.bom : Data()
+        data.append(contentsOf: text.utf8)
+        try data.write(to: target, options: .atomic)
         url = destination
+        savedTarget = target
         savedText = text
     }
 }
@@ -116,8 +152,7 @@ final class Workspace {
             return existing
         }
         do {
-            let text = try String(contentsOf: url, encoding: .utf8)
-            let file = SourceFile(name: url.lastPathComponent, url: url, text: text)
+            let file = try SourceFile(contentsOf: url)
             files.append(file)
             selection = file.id
             return file
@@ -175,7 +210,15 @@ final class Workspace {
 
     func build(run: Bool) {
         guard let file = activeFile, file.isRunnable, !runner.isBusy else { return }
-        if file.url != nil, file.isEdited, !save(file) { return }
+        if file.url != nil && file.isEdited {
+            guard save(file) else { return }
+        } else {
+            do { try file.checkDiskVersion() }
+            catch {
+                showError("无法编译 \(file.name)", error)
+                return
+            }
+        }
         if editorCovered { showsChat = false }
         showsConsole = true
         bottomPanel = .output

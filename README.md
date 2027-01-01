@@ -8,7 +8,7 @@ LycheeCpp 是面向 macOS 14 及以上版本的原生 C++ 编辑器。界面使�
 
 1. 在发布页的 **Assets** 中下载以 `.dmg` 结尾的安装包，同一个安装包支持 Apple Silicon 和 Intel Mac。
 2. 打开 DMG，把 LycheeCpp 拖入「应用程序」，再从「应用程序」启动。
-3. 按 `⌘R` 编译并运行内置示例。若尚未安装 Apple 命令行工具，请在终端运行 `xcode-select --install`。
+3. 首次启动时点「运行示例」，或按 `⌘R` 编译并运行当前文件。可从「帮助 → 欢迎使用 LycheeCpp」重新打开欢迎页。若尚未安装 Apple 命令行工具，请在终端运行 `xcode-select --install`。
 
 当前版本采用本地签名，尚未经过 Apple 公证。也可以按照下方说明从源码构建。
 

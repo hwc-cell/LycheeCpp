@@ -74,7 +74,7 @@ final class Workspace {
         case output, problems, terminal
     }
 
-    private(set) var files = [SourceFile(name: "main.cpp", text: """
+    private static let sample = """
         #include <iostream>
 
         int main() {
@@ -82,7 +82,32 @@ final class Workspace {
             return 0;
         }
 
-        """)]
+        """
+    private(set) var files = [SourceFile(name: "main.cpp", text: sample)]
+    var showsWelcome = false
+    private static let welcomeKey = "hasSeenWelcome"
+
+    func presentFirstLaunchIfNeeded(defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: Self.welcomeKey), activeFile?.url == nil else { return }
+        showsWelcome = true
+    }
+
+    func welcomeAppeared(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: Self.welcomeKey)
+    }
+
+    func runWelcomeSample() {
+        guard !runner.isBusy else { return }
+        if let example = files.first(where: { $0.url == nil && $0.text == Self.sample }) {
+            selection = example.id
+        } else {
+            let example = SourceFile(name: "hello.cpp", text: Self.sample)
+            files.append(example)
+            selection = example.id
+        }
+        build(run: true)
+    }
+
     var selection: UUID?
     var line = 1
     var column = 1
@@ -140,6 +165,7 @@ final class Workspace {
     }
 
     func open(_ urls: [URL]) {
+        showsWelcome = false
         if editorCovered { showsChat = false }
         for url in urls { openFile(url) }
     }

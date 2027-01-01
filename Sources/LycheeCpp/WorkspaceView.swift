@@ -12,6 +12,7 @@ struct WorkspaceView: View {
     @GestureState private var chatDrag: CGFloat = 0
     @State private var panelHeight: CGFloat = 158
     @GestureState private var resizeOffset: CGFloat = 0
+    @State private var welcomeAction: WelcomeView.Action?
     @State private var pendingJump: EditorPosition?
 
     private var palette: EditorPalette { EditorPalette(theme: workspace.theme, system: colorScheme) }
@@ -75,6 +76,13 @@ struct WorkspaceView: View {
             if phase == .failed, workspace.runner.diagnostics.contains(where: { $0.severity == .error }) {
                 workspace.bottomPanel = .problems
             }
+        }
+        .sheet(isPresented: $workspace.showsWelcome, onDismiss: finishWelcome) {
+            WelcomeView(workspace: workspace, palette: palette) { action in
+                welcomeAction = action
+                workspace.showsWelcome = false
+            }
+            .onAppear { workspace.welcomeAppeared() }
         }
         .sheet(isPresented: $workspace.showsGoToLine, onDismiss: performPendingJump) {
             GoToLineSheet { position in
@@ -376,6 +384,16 @@ struct WorkspaceView: View {
             .accessibilityAdjustableAction { direction in
                 panelHeight = min(maximum, max(minimum, height + (direction == .increment ? 20 : -20)))
             }
+    }
+
+    private func finishWelcome() {
+        defer { welcomeAction = nil }
+        switch welcomeAction {
+        case .sample: workspace.runWelcomeSample()
+        case .create: workspace.newFile()
+        case .open: workspace.openFiles()
+        case nil: break
+        }
     }
 
     private func performPendingJump() {

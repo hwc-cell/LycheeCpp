@@ -24,6 +24,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         NSApp.appearance = workspace.theme.appearance
         workspace.dockIcon.apply()
         installMenu()
+        workspace.presentFirstLaunchIfNeeded()
         let mainWindow = WorkspaceWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1080, height: 690),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -184,6 +185,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let windows = addMenu("窗口", to: main)
         add("最小化", action: #selector(NSWindow.performMiniaturize(_:)), key: "m", to: windows)
         NSApp.windowsMenu = windows
+        let help = addMenu("帮助", to: main)
+        add("欢迎使用 LycheeCpp", action: #selector(showWelcome), to: help, target: self)
     }
 
     private func addMenu(_ title: String, to container: NSMenu) -> NSMenu {
@@ -242,6 +245,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    @objc private func showWelcome() {
+        window?.makeKeyAndOrderFront(nil)
+        workspace.showsWelcome = true
     }
 
     @objc private func toggleChat() {

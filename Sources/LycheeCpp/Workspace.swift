@@ -113,7 +113,14 @@ final class Workspace {
     var column = 1
     let preferences = Preferences()
     var settingsPage = SettingsPage.appearance
-    var showsChat = false
+    enum SidePanel { case chat, browser }
+    var sidePanel: SidePanel?
+    var showsChat: Bool {
+        get { sidePanel == .chat }
+        set { sidePanel = newValue ? .chat : nil }
+    }
+    var browserExpanded = false
+    @ObservationIgnored lazy var browser = ReferenceBrowser()
     var chatExpanded = false
     var editorCovered = false
     @ObservationIgnored lazy var chat = ChatStore()
@@ -148,7 +155,7 @@ final class Workspace {
     init() { selection = files.first?.id }
 
     func newFile(template: SourceTemplate? = nil) {
-        if editorCovered { showsChat = false }
+        if editorCovered { sidePanel = nil }
         let file = SourceFile(name: "untitled-\(nextFileNumber).cpp")
         nextFileNumber += 1
         if let template { file.text = template.code }
@@ -166,7 +173,7 @@ final class Workspace {
 
     func open(_ urls: [URL]) {
         showsWelcome = false
-        if editorCovered { showsChat = false }
+        if editorCovered { sidePanel = nil }
         for url in urls { openFile(url) }
     }
 
@@ -245,7 +252,7 @@ final class Workspace {
                 return
             }
         }
-        if editorCovered { showsChat = false }
+        if editorCovered { sidePanel = nil }
         showsConsole = true
         bottomPanel = .output
         lastBuiltFileID = file.id
@@ -269,7 +276,7 @@ final class Workspace {
 
     func insertChatCode(_ code: String) {
         guard let editor = activeFile?.editor, !editor.hasMarkedText() else { return }
-        if editorCovered { showsChat = false }
+        if editorCovered { sidePanel = nil }
         chatExpanded = false
         editor.window?.makeFirstResponder(editor)
         editor.breakUndoCoalescing()
@@ -278,7 +285,7 @@ final class Workspace {
     }
 
     func toggleTerminal() {
-        if editorCovered { showsChat = false }
+        if editorCovered { sidePanel = nil }
         if !editorCovered && showsConsole && bottomPanel == .terminal {
             showsConsole = false
         } else {

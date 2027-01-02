@@ -8,8 +8,9 @@ struct WorkspaceView: View {
     @Namespace private var panelSelection
     @Namespace private var tabSelection
     @Environment(\.colorScheme) private var colorScheme
+    @State private var browserWidth: CGFloat = 480
     @State private var chatWidth: CGFloat = 366
-    @GestureState private var chatDrag: CGFloat = 0
+    @GestureState private var panelDrag: CGFloat = 0
     @State private var panelHeight: CGFloat = 158
     @GestureState private var resizeOffset: CGFloat = 0
     @State private var welcomeAction: WelcomeView.Action?
@@ -22,20 +23,28 @@ struct WorkspaceView: View {
             Divider()
             GeometryReader { space in
                 let compact = space.size.width < (workspace.showsSidebar ? 950 : 780)
-                let full = workspace.showsChat && (compact || workspace.chatExpanded)
+                let browsing = workspace.sidePanel == .browser
+                let expanded = browsing ? workspace.browserExpanded : workspace.chatExpanded
+                let full = workspace.sidePanel != nil && (compact || expanded)
                 let limit = max(320, space.size.width - (workspace.showsSidebar ? 620 : 425))
-                let baseWidth = min(limit, chatWidth)
-                let width = min(limit, max(320, baseWidth - chatDrag))
+                let baseWidth = min(limit, browsing ? browserWidth : chatWidth)
+                let width = min(limit, max(320, baseWidth - panelDrag))
                 ZStack(alignment: .trailing) {
                     editingWorkspace
-                        .padding(.trailing, workspace.showsChat && !full ? width + 1 : 0)
+                        .padding(.trailing, workspace.sidePanel != nil && !full ? width + 1 : 0)
                         .opacity(full ? 0 : 1)
                         .allowsHitTesting(!full)
                         .accessibilityHidden(full)
-                    if workspace.showsChat {
-                        ChatPanel(workspace: workspace, chat: workspace.chat, palette: palette, compact: compact) {
-                            workspace.settingsPage = .chat
-                            openSettings()
+                    if workspace.sidePanel != nil {
+                        Group {
+                            if browsing {
+                                BrowserPanel(workspace: workspace, browser: workspace.browser, palette: palette, compact: compact)
+                            } else {
+                                ChatPanel(workspace: workspace, chat: workspace.chat, palette: palette, compact: compact) {
+                                    workspace.settingsPage = .chat
+                                    openSettings()
+                                }
+                            }
                         }
                             .frame(width: full ? space.size.width : width)
                             .frame(maxHeight: .infinity)
@@ -44,9 +53,10 @@ struct WorkspaceView: View {
                                     Rectangle().fill(palette.border).frame(width: 1)
                                         .frame(width: 8).contentShape(Rectangle()).offset(x: -4)
                                         .gesture(DragGesture(coordinateSpace: .global)
-                                            .updating($chatDrag) { value, state, _ in state = value.translation.width }
+                                            .updating($panelDrag) { value, state, _ in state = value.translation.width }
                                             .onEnded { value in
-                                                chatWidth = min(limit, max(320, baseWidth - value.translation.width))
+                                                let next = min(limit, max(320, baseWidth - value.translation.width))
+                                                if browsing { browserWidth = next } else { chatWidth = next }
                                             })
                                 }
                             }
@@ -55,13 +65,13 @@ struct WorkspaceView: View {
                     }
                 }
                 .clipped()
-                .animation(motion.pane, value: workspace.showsChat)
-                .animation(motion.pane, value: workspace.chatExpanded)
+                .animation(motion.pane, value: workspace.sidePanel)
+                .animation(motion.pane, value: expanded)
                 .onChange(of: full, initial: true) { _, covered in
                     workspace.editorCovered = covered
                 }
-                .onChange(of: workspace.showsChat) { _, visible in
-                    if !visible, let editor = workspace.activeFile?.editor { editor.window?.makeFirstResponder(editor) }
+                .onChange(of: workspace.sidePanel) { _, visible in
+                    if visible == nil, let editor = workspace.activeFile?.editor { editor.window?.makeFirstResponder(editor) }
                 }
             }
             statusBar
@@ -307,7 +317,7 @@ struct WorkspaceView: View {
     private func panelButton(_ mode: Workspace.BottomPanel, _ title: String, _ icon: String) -> some View {
         let active = workspace.showsConsole && workspace.bottomPanel == mode
         return Button {
-            if workspace.editorCovered { workspace.showsChat = false }
+            if workspace.editorCovered { workspace.sidePanel = nil }
             workspace.bottomPanel = mode
             workspace.showsConsole = !active || workspace.editorCovered
         } label: {

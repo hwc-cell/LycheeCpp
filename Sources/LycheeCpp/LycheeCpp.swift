@@ -14,6 +14,7 @@ enum LycheeCpp {
 
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate, NSMenuItemValidation {
     private let filesID = NSToolbarItem.Identifier("LycheeCpp.Files")
+    private let browserID = NSToolbarItem.Identifier("LycheeCpp.Browser")
     private let chatID = NSToolbarItem.Identifier("LycheeCpp.Chat")
     private let controlsID = NSToolbarItem.Identifier("LycheeCpp.Controls")
     private let workspace = Workspace()
@@ -57,7 +58,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [filesID, .flexibleSpace, chatID, controlsID]
+        [filesID, .flexibleSpace, browserID, chatID, controlsID]
     }
 
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
@@ -68,6 +69,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             item.isNavigational = true
             item.label = "文件"
             item.view = NSHostingView(rootView: FileControls(workspace: workspace))
+        case browserID:
+            item.label = "浏览器"
+            item.toolTip = "浏览器 ⌘Y"
+            item.image = NSImage(systemSymbolName: "globe", accessibilityDescription: "浏览器")
+            item.target = self
+            item.action = #selector(toggleBrowser)
+            item.visibilityPriority = .low
         case chatID:
             item.label = "AI 对话"
             item.toolTip = "AI 对话 ⌘J"
@@ -171,6 +179,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let fullScreen = add("进入或退出全屏", action: #selector(NSWindow.toggleFullScreen(_:)), key: "f", to: view)
         fullScreen.keyEquivalentModifierMask = [.command, .control]
 
+        let browser = addMenu("浏览器", to: main)
+        add("显示或隐藏浏览器", action: #selector(toggleBrowser), key: "y", to: browser, target: self)
+        add("新建网页标签", action: #selector(newWebTab), key: "t", to: browser, target: self)
+        add("聚焦地址栏", action: #selector(focusAddress), key: "L", to: browser, target: self)
+        add("在网页中查找", action: #selector(findInPage), key: "F", to: browser, target: self)
         let chat = addMenu("AI 对话", to: main)
         add("显示或隐藏对话", action: #selector(toggleChat), key: "j", to: chat, target: self)
         add("将选区附到对话", action: #selector(attachCode), key: "J", to: chat, target: self)
@@ -212,7 +225,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             item.state = (item.representedObject as? String) == workspace.theme.rawValue ? .on : .off
             return true
         case #selector(closeFile):
-            return settingsWindow?.isKeyWindow == true || workspace.activeFile != nil
+            let closingWeb = shouldCloseWebTab
+            item.title = closingWeb ? "关闭网页标签" : "关闭标签"
+            return closingWeb || settingsWindow?.isKeyWindow == true || workspace.activeFile != nil
         case #selector(goToLine), #selector(saveFile), #selector(saveFileAs):
             return workspace.activeFile != nil && settingsWindow?.isKeyWindow != true
         case #selector(runFile), #selector(buildFile):
@@ -252,6 +267,27 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         workspace.showsWelcome = true
     }
 
+    @objc private func toggleBrowser() {
+        workspace.sidePanel = workspace.sidePanel == .browser ? nil : .browser
+    }
+
+    @objc private func newWebTab() {
+        if workspace.sidePanel == .browser || workspace.browser.current.url != nil {
+            workspace.browser.newTab()
+        }
+        focusAddress()
+    }
+
+    @objc private func focusAddress() {
+        workspace.sidePanel = .browser
+        workspace.browser.addressFocus += 1
+    }
+
+    @objc private func findInPage() {
+        workspace.sidePanel = .browser
+        workspace.browser.current.finding = true
+    }
+
     @objc private func toggleChat() {
         window?.makeKeyAndOrderFront(nil)
         workspace.showsChat.toggle()
@@ -273,7 +309,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     @objc private func openFile() { workspace.openFiles() }
     @objc private func saveFile() { workspace.saveActive() }
     @objc private func saveFileAs() { workspace.saveActive(choosingLocation: true) }
+    private var shouldCloseWebTab: Bool {
+        guard workspace.sidePanel == .browser, settingsWindow?.isKeyWindow != true else { return false }
+        // During focus transitions, protect the source tab unless its editor clearly owns focus.
+        if workspace.editorCovered || window?.isKeyWindow != true { return true }
+        guard let editor = workspace.activeFile?.editor else { return true }
+        return window?.firstResponder !== editor
+    }
+
     @objc private func closeFile() {
+        if shouldCloseWebTab {
+            workspace.browser.close(workspace.browser.current)
+            return
+        }
         if let settingsWindow, settingsWindow.isKeyWindow {
             settingsWindow.performClose(nil)
             return

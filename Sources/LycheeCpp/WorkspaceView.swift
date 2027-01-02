@@ -7,6 +7,7 @@ struct WorkspaceView: View {
     private var motion = InterfaceMotion()
     @Namespace private var panelSelection
     @Namespace private var tabSelection
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
     @State private var browserWidth: CGFloat = 480
     @State private var chatWidth: CGFloat = 366
@@ -211,7 +212,9 @@ struct WorkspaceView: View {
                 RoundedRectangle(cornerRadius: 6).fill(selected ? palette.selected : .clear)
             } else {
                 (selected ? palette.editor : palette.shell)
-                    .overlay(alignment: .trailing) { Divider() }
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(palette.border).frame(width: 1 / displayScale)
+                    }
                     .overlay(alignment: .top) {
                         if selected {
                             Rectangle().fill(palette.accent).frame(height: 2)

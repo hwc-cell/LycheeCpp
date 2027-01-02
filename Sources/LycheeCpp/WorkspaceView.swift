@@ -117,9 +117,10 @@ struct WorkspaceView: View {
                 let height = min(maximum, max(minimum, baseHeight - resizeOffset))
                 VStack(spacing: 0) {
                     if workspace.files.count > 1 && !workspace.showsSidebar {
-                        tabs.transition(.opacity)
+                        tabs.transition(motion.slide(from: .top))
                     }
                     editorArea
+                        .transaction { $0.animation = nil }
                     if workspace.showsConsole {
                         VStack(spacing: 0) {
                             resizeHandle(height: baseHeight, minimum: minimum, maximum: maximum)
@@ -132,6 +133,7 @@ struct WorkspaceView: View {
                 }
                 .background(palette.editor)
                 .clipped()
+                .animation(motion.pane, value: workspace.files.count)
                 .animation(motion.pane, value: workspace.showsConsole)
             }
         }
@@ -147,9 +149,10 @@ struct WorkspaceView: View {
                 .padding(.horizontal, 10).padding(.top, 13)
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 2) {
+                    VStack(spacing: 2) {
                         ForEach(workspace.files) { file in fileButton(file, inSidebar: true) }
                     }
+                    .animation(motion.pane, value: workspace.files.count)
                     .animation(motion.feedback, value: workspace.selection)
                     .padding(.bottom, 8)
                 }
@@ -168,6 +171,7 @@ struct WorkspaceView: View {
                 HStack(spacing: 0) {
                     ForEach(workspace.files) { file in fileButton(file, inSidebar: false) }
                 }
+                .animation(motion.pane, value: workspace.files.count)
                 .animation(motion.feedback, value: workspace.selection)
             }
             .scrollIndicators(.hidden)
@@ -224,6 +228,7 @@ struct WorkspaceView: View {
             }
         }
         .id(file.id)
+        .transition(.asymmetric(insertion: motion.fileInsertion(inSidebar: inSidebar), removal: .opacity))
     }
 
     private var editorArea: some View {

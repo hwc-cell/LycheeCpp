@@ -65,7 +65,10 @@ struct CodeEditor: NSViewRepresentable {
 
         context.coordinator.style(editor)
         editor.setSelectedRange(NSRange(location: 0, length: 0))
-        context.coordinator.focusWhenActive(editor)
+        // SwiftUI can defer attaching the new editor while the tab bar animates.
+        editor.onFirstAttach = { [weak coordinator = context.coordinator] view in
+            coordinator?.focusWhenActive(view)
+        }
         return host
     }
 
@@ -201,6 +204,15 @@ private enum Syntax {
 }
 
 final class CodeTextView: NSTextView {
+    var onFirstAttach: ((CodeTextView) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else { return }
+        onFirstAttach?(self)
+        onFirstAttach = nil
+    }
+
     var palette = EditorPalette(theme: .light, system: .light)
     var indentWidth = 4
     var automaticCompletion = true

@@ -13,6 +13,12 @@ struct InterfaceMotion: DynamicProperty {
         reduced ? .identity : .move(edge: edge).combined(with: .opacity)
     }
 
+    func fileInsertion(inSidebar: Bool) -> AnyTransition {
+        guard !reduced else { return .identity }
+        let offset = inSidebar ? AnyTransition.offset(y: -7) : .offset(x: 14)
+        return offset.combined(with: .opacity)
+    }
+
     var detail: AnyTransition {
         reduced ? .identity : .opacity.combined(with: .offset(y: 5))
     }
